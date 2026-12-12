@@ -1,0 +1,14 @@
+{
+  "version": "0.15",
+  "runtime": "Fengari 0.1.5 (Lua 5.3)",
+  "fixtures": 80,
+  "optionCombinations": 12,
+  "randomRunsPerCombination": 10,
+  "executionComparisonsPassed": 9600,
+  "compared": "return values including raw string bytes",
+  "nativeLua51Tested": false,
+  "robloxLuauTested": false,
+  "browserUiTested": false,
+  "difficultyMultiplierMeasured": false,
+  "focusedVmExecutionComparisonsPassed": 1020
+}

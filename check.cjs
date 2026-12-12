@@ -1,0 +1,14 @@
+const assert=require('node:assert/strict');
+const {transform:t}=require('./engine.js');
+assert.equal(t('print("Hi")',{strings:true}),'print("\\072\\105")');
+assert.equal(t('print("\\x41")',{strings:true}),'print("\\x41")');
+assert.equal(t('local s="--keep" --remove\nreturn s',{comments:true}),'local s="--keep"         \nreturn s');
+assert.equal(t('--!strict\nreturn [[--keep]]',{comments:true}),'--!strict\nreturn [[--keep]]');
+assert.equal(t('return `hello -- world`',{comments:true,strings:true}),'return `hello -- world`');
+assert.equal(t('return "한"',{strings:true}),'return "\\237\\149\\156"');
+assert.throws(()=>t('return "open',{strings:true}));
+assert.equal(t('local  a = 1\n\n  return  a  ',{compact:true}),'local a = 1\nreturn a');
+assert.equal(t('return "a  b"',{compact:true}),'return "a  b"');
+assert.equal(t('return [=[a  b\n\n c]=]',{compact:true}),'return [=[a  b\n\n c]=]');
+assert.equal(t('--!strict\nlocal a=1 -- trailing\nreturn a',{compact:true,comments:true}),'--!strict\nlocal a=1\nreturn a');
+console.log('11 transformation checks passed');

@@ -1,0 +1,94 @@
+(function(root){
+ 'use strict';
+ const parser=typeof module!=='undefined'&&module.exports?require('./vendor/luaparse.js'):root.luaparse;
+ function transform(source){
+  let ast;try{ast=parser.parse(source,{ranges:true,comments:true,luaVersion:'5.1'});}catch(e){throw new Error('계산 함수 VM은 Lua 5.1 호환 구문만 지원합니다. '+e.message);}
+  const used=new Set();function collect(n){if(!n||typeof n!=='object')return;if(n.type==='Identifier')used.add(n.name);for(const v of Object.values(n))if(v&&typeof v==='object')Array.isArray(v)?v.forEach(collect):collect(v);}collect(ast);
+  const random=()=>{const a=new Uint32Array(1);root.crypto.getRandomValues(a);return a[0];};
+  function name(){let s;do{s='_LVvm'+random().toString(36)+random().toString(36);}while(used.has(s));used.add(s);return s;}
+  const helper=name(),opcodes=new Map(),keys=new Set();
+  const layout=[1,2,3,4];for(let i=3;i>0;i--){const j=random()%(i+1);[layout[i],layout[j]]=[layout[j],layout[i]];}if(layout.every((v,i)=>v===i+1))layout.push(layout.shift());
+  function opcode(op){if(!opcodes.has(op)){let n;do{n=1000+random()%900000;}while(keys.has(n));keys.add(n);opcodes.set(op,n);}return opcodes.get(op);}
+  function compile(fn){
+   if(fn.parameters.some(p=>p.type!=='Identifier')||!fn.body.length||fn.body.length>128)return null;
+   const env=new Map(),code=[];let reg=0;
+   if(fn.identifier&&fn.identifier.type==='MemberExpression'&&fn.identifier.indexer===':')env.set('self',++reg);
+   for(const p of fn.parameters)env.set(p.name,++reg);
+   const parameterCount=reg;
+   const emit=(op,d,a,b)=>{const row=[opcode(op),d,a,b].filter(x=>x!==undefined);code.push(row);return row;};
+   function expr(n,scope){
+    if(n.type==='Identifier'){if(!scope.has(n.name))throw 0;return scope.get(n.name);}
+    if(['NumericLiteral','BooleanLiteral','NilLiteral','StringLiteral'].includes(n.type)){const d=++reg;emit('const',d,n.type==='NilLiteral'?'nil':n.raw||String(n.value));return d;}
+    if(n.type==='UnaryExpression'&&['-','not','#'].includes(n.operator)){const a=expr(n.argument,scope),d=++reg;emit(n.operator==='-'?'neg':n.operator==='not'?'not':'length',d,a);return d;}
+    if(n.type==='BinaryExpression'&&['+','-','*','/','%','^','<','<=','>','>=','==','~=','..'].includes(n.operator)){const a=expr(n.left,scope),b=expr(n.right,scope),d=++reg;emit(n.operator,d,a,b);return d;}
+    if(n.type==='LogicalExpression'&&['and','or'].includes(n.operator)){const a=expr(n.left,scope),d=++reg;emit('move',d,a);const skip=emit(n.operator==='and'?'falsejump':'truejump',0,d,0);const b=expr(n.right,scope);emit('move',d,b);skip[3]=code.length+1;return d;}
+    if(n.type==='IndexExpression'||(n.type==='MemberExpression'&&n.indexer==='.')){const base=expr(n.base,scope),key=expr(n.type==='IndexExpression'?n.index:{type:'StringLiteral',raw:JSON.stringify(n.identifier.name)},scope),d=++reg;emit('index',d,base,key);return d;}
+    throw 0;
+   }
+   let statements=0;
+   function literalNumber(n){if(n.type==='NumericLiteral'&&Number.isFinite(n.value)&&Math.abs(n.value)<=1000000)return n.value;if(n.type==='UnaryExpression'&&n.operator==='-'&&n.argument.type==='NumericLiteral')return -literalNumber(n.argument);throw 0;}
+   function block(body,scope,breaks){for(const s of body){if(++statements>128)throw 0;
+    if(s.type==='AssignmentStatement'&&s.variables.length===1&&s.init.length===1&&['IndexExpression','MemberExpression'].includes(s.variables[0].type)){
+     const target=s.variables[0];if(target.type==='MemberExpression'&&target.indexer!=='.')throw 0;
+     const base=expr(target.base,scope),table=++reg;emit('move',table,base);const key=expr(target.type==='IndexExpression'?target.index:{type:'StringLiteral',raw:JSON.stringify(target.identifier.name)},scope),savedKey=++reg;emit('move',savedKey,key);const value=expr(s.init[0],scope);emit('setindex',table,savedKey,value);
+    }
+    else if(s.type==='LocalStatement'||s.type==='AssignmentStatement'){
+     if(s.variables.length>128||s.variables.some(v=>v.type!=='Identifier'||(s.type==='AssignmentStatement'&&!scope.has(v.name))))throw 0;
+     const values=s.init.map(n=>{const source=expr(n,scope),snapshot=++reg;emit('move',snapshot,source);return snapshot;});
+     const stores=[];for(let i=0;i<s.variables.length;i++){let value=values[i];if(value===undefined){value=++reg;emit('const',value,'nil');}const slot=s.type==='LocalStatement'?++reg:scope.get(s.variables[i].name);stores.push([slot,value]);if(s.type==='LocalStatement')scope.set(s.variables[i].name,slot);}if(s.type==='AssignmentStatement')stores.reverse();for(const [slot,value] of stores)emit('move',slot,value);
+    }
+    else if(s.type==='ReturnStatement'){if(s.arguments.length>32)throw 0;if(s.arguments.length===1)emit('return',0,expr(s.arguments[0],scope));else{const values=s.arguments.map(n=>expr(n,scope));emit('ret'+values.length,0,'{'+values.join(',')+'}');}}
+    else if(s.type==='DoStatement')block(s.body,new Map(scope),breaks);
+    else if(s.type==='IfStatement'){const exits=[];for(const clause of s.clauses){let branch;if(clause.condition)branch=emit('falsejump',0,expr(clause.condition,scope),0);block(clause.body,new Map(scope),breaks);exits.push(emit('jump',0,0));if(branch)branch[3]=code.length+1;}for(const exit of exits)exit[2]=code.length+1;}
+    else if(s.type==='WhileStatement'){const start=code.length+1,exit=emit('falsejump',0,expr(s.condition,scope),0),inner=[];block(s.body,new Map(scope),inner);emit('jump',0,start);exit[3]=code.length+1;for(const jump of inner)jump[2]=code.length+1;}
+    else if(s.type==='RepeatStatement'){const start=code.length+1,localScope=new Map(scope),inner=[];block(s.body,localScope,inner);emit('falsejump',0,expr(s.condition,localScope),start);for(const jump of inner)jump[2]=code.length+1;}
+    else if(s.type==='ForNumericStatement'){
+     literalNumber(s.start);literalNumber(s.end);const stepValue=s.step?literalNumber(s.step):1;if(stepValue===0)throw 0;
+     const initial=expr(s.start,scope),limit=expr(s.end,scope),step=s.step?expr(s.step,scope):++reg;if(!s.step)emit('const',step,'1');
+     const counter=++reg,visible=++reg;emit('move',counter,initial);const start=code.length+1,test=++reg;emit(stepValue>0?'<=':'>=',test,counter,limit);const exit=emit('falsejump',0,test,0),inner=[],loopScope=new Map(scope);loopScope.set(s.variable.name,visible);emit('move',visible,counter);block(s.body,loopScope,inner);emit('+',counter,counter,step);emit('jump',0,start);exit[3]=code.length+1;for(const jump of inner)jump[2]=code.length+1;
+    }
+    else if(s.type==='BreakStatement'&&breaks)breaks.push(emit('jump',0,0));
+    else throw 0;
+   }}
+   try{
+    block(fn.body,env,null);
+    if(fn.body[fn.body.length-1].type!=='ReturnStatement'||code.length>512)return null;
+   }catch{return null;}
+   const params=[];if(parameterCount>fn.parameters.length)params.push('self');params.push(...fn.parameters.map(p=>p.name));
+   const start=fn.body[0].range[0],end=fn.body[fn.body.length-1].range[1];
+   const comments=ast.comments.filter(c=>c.range[0]>=start&&c.range[1]<=end).map(c=>source.slice(...c.range)+'\n').join('');
+   const opcodeKey=1+random()%1000002;
+   return {start,end,text:comments+'return '+helper+'({'+code.map(row=>{const fields=Array(4).fill('0');row.forEach((v,i)=>{fields[layout[i]-1]=i===0?(v+opcodeKey)%1000003:v;});return '{'+fields.join(',')+'}';}).join(',')+'},{'+params.join(',')+'},'+opcodeKey+')\n'};
+  }
+  const edits=[];
+  function visit(n){if(!n||typeof n!=='object')return;if(Array.isArray(n)){n.forEach(visit);return;}
+   if(n.type==='FunctionDeclaration'){const edit=compile(n);if(edit){edits.push(edit);return;}}
+   for(const v of Object.values(n))if(v&&typeof v==='object')visit(v);
+  }visit(ast);
+  if(!edits.length)return source;
+  const instructions=name(),registers=name(),pc=name(),instruction=name(),op=name(),opcodeKey=name();
+  const branches=Array.from(opcodes,([kind,key])=>{
+   let action;if(kind==='const')action=`${registers}[${instruction}[2]]=${instruction}[3]`;
+   else if(kind==='return')action=`return ${registers}[${instruction}[3]]`;
+   else if(/^ret\d+$/.test(kind))action='return '+Array.from({length:Number(kind.slice(3))},(_,i)=>`${registers}[${instruction}[3][${i+1}]]`).join(',');
+   else if(kind==='neg')action=`${registers}[${instruction}[2]]=-${registers}[${instruction}[3]]`;
+   else if(kind==='not')action=`${registers}[${instruction}[2]]=not ${registers}[${instruction}[3]]`;
+   else if(kind==='length')action=`${registers}[${instruction}[2]]=#${registers}[${instruction}[3]]`;
+   else if(kind==='index')action=`${registers}[${instruction}[2]]=${registers}[${instruction}[3]][${registers}[${instruction}[4]]]`;
+   else if(kind==='setindex')action=`${registers}[${instruction}[2]][${registers}[${instruction}[3]]]=${registers}[${instruction}[4]]`;
+   else if(kind==='move')action=`${registers}[${instruction}[2]]=${registers}[${instruction}[3]]`;
+   else if(kind==='jump')action=`${pc}=${instruction}[3]`;
+   else if(kind==='falsejump')action=`if not ${registers}[${instruction}[3]] then ${pc}=${instruction}[4] end`;
+   else if(kind==='truejump')action=`if ${registers}[${instruction}[3]] then ${pc}=${instruction}[4] end`;
+   else action=`${registers}[${instruction}[2]]=${registers}[${instruction}[3]]${kind}${registers}[${instruction}[4]]`;
+   action=action.replace(new RegExp(instruction+'\\[([1-4])\\]','g'),(_,n)=>instruction+'['+layout[Number(n)-1]+']');
+   return `${op}==${key} then ${action}\n`;
+  });
+  for(let i=branches.length-1;i>0;i--){const j=random()%(i+1);[branches[i],branches[j]]=[branches[j],branches[i]];}
+  const header=`local function ${helper}(${instructions},${registers},${opcodeKey}) local ${pc}=1;while ${pc}<=#${instructions} do local ${instruction}=${instructions}[${pc}];${pc}=${pc}+1;local ${op}=(${instruction}[${layout[0]}]-${opcodeKey})%1000003;${branches.map((b,i)=>(i?'elseif ':'if ')+b).join('')}end end end\n`;
+  edits.push({start:ast.body[0].range[0],end:ast.body[0].range[0],text:header});edits.sort((a,b)=>a.start-b.start||a.end-b.end);
+  const parts=[];let cursor=0;for(const e of edits){parts.push(source.slice(cursor,e.start),e.text);cursor=e.end;}parts.push(source.slice(cursor));
+  const output=parts.join('');parser.parse(output,{luaVersion:'5.1'});return output;
+ }
+ root.LuaVoidMiniVM={transform};if(typeof module!=='undefined'&&module.exports)module.exports={transform};
+})(typeof globalThis!=='undefined'?globalThis:this);
