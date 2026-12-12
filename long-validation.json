@@ -1,0 +1,18 @@
+{
+  "profile": "long",
+  "inputBytes": 1200008,
+  "lines": 50001,
+  "outputBytes": 4986120,
+  "ms": 2190,
+  "stages": [
+    "구문·VM 처리",
+    "실행 흐름 처리",
+    "이름·상수·문자열 처리",
+    "소스 출력 처리",
+    "압축·결과 확인"
+  ],
+  "oversizeRejected": true,
+  "fiveMiBCommentBoundaryPassed": true,
+  "cancellationPassed": true,
+  "mode": "Node worker_threads running the browser worker imports"
+}

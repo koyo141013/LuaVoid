@@ -1,5 +1,5 @@
 {
-  "version": "0.16",
+  "version": "0.17",
   "runtime": "Fengari 0.1.5 (Lua 5.3)",
   "fixtures": 80,
   "optionCombinations": 12,
@@ -10,5 +10,7 @@
   "robloxLuauTested": false,
   "browserUiTested": false,
   "difficultyMultiplierMeasured": false,
-  "focusedVmExecutionComparisonsPassed": 1180
+  "focusedVmExecutionComparisonsPassed": 1180,
+  "publishedUrl": "https://koyo141013.github.io/LuaVoid/",
+  "longCodeReport": "long-validation.json"
 }
