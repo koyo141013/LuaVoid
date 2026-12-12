@@ -1,5 +1,5 @@
 {
-  "version": "0.15",
+  "version": "0.16",
   "runtime": "Fengari 0.1.5 (Lua 5.3)",
   "fixtures": 80,
   "optionCombinations": 12,
@@ -8,15 +8,7 @@
   "compared": "return values including raw string bytes",
   "nativeLua51Tested": false,
   "robloxLuauTested": false,
-  "browserUiTested": true,
+  "browserUiTested": false,
   "difficultyMultiplierMeasured": false,
-  "focusedVmExecutionComparisonsPassed": 1020,
-  "publishedUrl": "https://koyo141013.github.io/LuaVoid/",
-  "browserChecks": [
-    "page load",
-    "sample input",
-    "strong preset output generation",
-    "output size display",
-    "copy and download buttons enabled"
-  ]
+  "focusedVmExecutionComparisonsPassed": 1180
 }

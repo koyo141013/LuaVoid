@@ -23,6 +23,11 @@
     if(n.type==='BinaryExpression'&&['+','-','*','/','%','^','<','<=','>','>=','==','~=','..'].includes(n.operator)){const a=expr(n.left,scope),b=expr(n.right,scope),d=++reg;emit(n.operator,d,a,b);return d;}
     if(n.type==='LogicalExpression'&&['and','or'].includes(n.operator)){const a=expr(n.left,scope),d=++reg;emit('move',d,a);const skip=emit(n.operator==='and'?'falsejump':'truejump',0,d,0);const b=expr(n.right,scope);emit('move',d,b);skip[3]=code.length+1;return d;}
     if(n.type==='IndexExpression'||(n.type==='MemberExpression'&&n.indexer==='.')){const base=expr(n.base,scope),key=expr(n.type==='IndexExpression'?n.index:{type:'StringLiteral',raw:JSON.stringify(n.identifier.name)},scope),d=++reg;emit('index',d,base,key);return d;}
+    if(n.type==='TableConstructorExpression'){
+     if(n.fields.length>32)throw 0;
+     const array=n.fields.every(f=>f.type==='TableValue'),record=n.fields.every(f=>f.type==='TableKeyString');if(!array&&!record)throw 0;
+     const values=n.fields.map(f=>expr(f.value,scope)),d=++reg,kind=array?'array'+values.length:'record:'+n.fields.map(f=>f.key.name).join(',');emit(kind,d,'{'+values.join(',')+'}');return d;
+    }
     throw 0;
    }
    let statements=0;
@@ -76,6 +81,8 @@
    else if(kind==='length')action=`${registers}[${instruction}[2]]=#${registers}[${instruction}[3]]`;
    else if(kind==='index')action=`${registers}[${instruction}[2]]=${registers}[${instruction}[3]][${registers}[${instruction}[4]]]`;
    else if(kind==='setindex')action=`${registers}[${instruction}[2]][${registers}[${instruction}[3]]]=${registers}[${instruction}[4]]`;
+   else if(/^array\d+$/.test(kind))action=`${registers}[${instruction}[2]]={`+Array.from({length:Number(kind.slice(5))},(_,i)=>`${registers}[${instruction}[3][${i+1}]]`).join(',')+'}';
+   else if(kind.startsWith('record:'))action=`${registers}[${instruction}[2]]={`+kind.slice(7).split(',').map((key,i)=>'['+JSON.stringify(key)+`]=${registers}[${instruction}[3][${i+1}]]`).join(',')+'}';
    else if(kind==='move')action=`${registers}[${instruction}[2]]=${registers}[${instruction}[3]]`;
    else if(kind==='jump')action=`${pc}=${instruction}[3]`;
    else if(kind==='falsejump')action=`if not ${registers}[${instruction}[3]] then ${pc}=${instruction}[4] end`;
