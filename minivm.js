@@ -25,8 +25,12 @@
     if(n.type==='IndexExpression'||(n.type==='MemberExpression'&&n.indexer==='.')){const base=expr(n.base,scope),key=expr(n.type==='IndexExpression'?n.index:{type:'StringLiteral',raw:JSON.stringify(n.identifier.name)},scope),d=++reg;emit('index',d,base,key);return d;}
     if(n.type==='TableConstructorExpression'){
      if(n.fields.length>32)throw 0;
-     const array=n.fields.every(f=>f.type==='TableValue'),record=n.fields.every(f=>f.type==='TableKeyString');if(!array&&!record)throw 0;
+     const array=n.fields.every(f=>f.type==='TableValue'),record=n.fields.every(f=>f.type==='TableKeyString');if(!array&&!record)throw 0;if(array&&n.fields.length&&n.fields[n.fields.length-1].value.type==='CallExpression')throw 0;
      const values=n.fields.map(f=>expr(f.value,scope)),d=++reg,kind=array?'array'+values.length:'record:'+n.fields.map(f=>f.key.name).join(',');emit(kind,d,'{'+values.join(',')+'}');return d;
+    }
+    if(n.type==='CallExpression'){
+     if(n.arguments.length>32||(n.base.type==='MemberExpression'&&n.base.indexer===':')||(n.arguments.length&&n.arguments[n.arguments.length-1].type==='CallExpression'))throw 0;
+     const fn=expr(n.base,scope),saved=++reg;emit('move',saved,fn);const args=n.arguments.map(arg=>{const value=expr(arg,scope),snapshot=++reg;emit('move',snapshot,value);return snapshot;});const d=++reg;emit('call'+args.length,d,'{'+[saved,...args].join(',')+'}');return d;
     }
     throw 0;
    }
@@ -38,11 +42,13 @@
      const base=expr(target.base,scope),table=++reg;emit('move',table,base);const key=expr(target.type==='IndexExpression'?target.index:{type:'StringLiteral',raw:JSON.stringify(target.identifier.name)},scope),savedKey=++reg;emit('move',savedKey,key);const value=expr(s.init[0],scope);emit('setindex',table,savedKey,value);
     }
     else if(s.type==='LocalStatement'||s.type==='AssignmentStatement'){
+     if(s.init.length&&s.init[s.init.length-1].type==='CallExpression'&&s.variables.length>s.init.length)throw 0;
      if(s.variables.length>128||s.variables.some(v=>v.type!=='Identifier'||(s.type==='AssignmentStatement'&&!scope.has(v.name))))throw 0;
      const values=s.init.map(n=>{const source=expr(n,scope),snapshot=++reg;emit('move',snapshot,source);return snapshot;});
      const stores=[];for(let i=0;i<s.variables.length;i++){let value=values[i];if(value===undefined){value=++reg;emit('const',value,'nil');}const slot=s.type==='LocalStatement'?++reg:scope.get(s.variables[i].name);stores.push([slot,value]);if(s.type==='LocalStatement')scope.set(s.variables[i].name,slot);}if(s.type==='AssignmentStatement')stores.reverse();for(const [slot,value] of stores)emit('move',slot,value);
     }
-    else if(s.type==='ReturnStatement'){if(s.arguments.length>32)throw 0;if(s.arguments.length===1)emit('return',0,expr(s.arguments[0],scope));else{const values=s.arguments.map(n=>expr(n,scope));emit('ret'+values.length,0,'{'+values.join(',')+'}');}}
+    else if(s.type==='ReturnStatement'){if(s.arguments.length>32||(s.arguments.length&&s.arguments[s.arguments.length-1].type==='CallExpression'))throw 0;if(s.arguments.length===1)emit('return',0,expr(s.arguments[0],scope));else{const values=s.arguments.map(n=>expr(n,scope));emit('ret'+values.length,0,'{'+values.join(',')+'}');}}
+    else if(s.type==='CallStatement')expr(s.expression,scope);
     else if(s.type==='DoStatement')block(s.body,new Map(scope),breaks);
     else if(s.type==='IfStatement'){const exits=[];for(const clause of s.clauses){let branch;if(clause.condition)branch=emit('falsejump',0,expr(clause.condition,scope),0);block(clause.body,new Map(scope),breaks);exits.push(emit('jump',0,0));if(branch)branch[3]=code.length+1;}for(const exit of exits)exit[2]=code.length+1;}
     else if(s.type==='WhileStatement'){const start=code.length+1,exit=emit('falsejump',0,expr(s.condition,scope),0),inner=[];block(s.body,new Map(scope),inner);emit('jump',0,start);exit[3]=code.length+1;for(const jump of inner)jump[2]=code.length+1;}
@@ -83,6 +89,7 @@
    else if(kind==='setindex')action=`${registers}[${instruction}[2]][${registers}[${instruction}[3]]]=${registers}[${instruction}[4]]`;
    else if(/^array\d+$/.test(kind))action=`${registers}[${instruction}[2]]={`+Array.from({length:Number(kind.slice(5))},(_,i)=>`${registers}[${instruction}[3][${i+1}]]`).join(',')+'}';
    else if(kind.startsWith('record:'))action=`${registers}[${instruction}[2]]={`+kind.slice(7).split(',').map((key,i)=>'['+JSON.stringify(key)+`]=${registers}[${instruction}[3][${i+1}]]`).join(',')+'}';
+   else if(/^call\d+$/.test(kind))action=`${registers}[${instruction}[2]]=${registers}[${instruction}[3][1]](`+Array.from({length:Number(kind.slice(4))},(_,i)=>`${registers}[${instruction}[3][${i+2}]]`).join(',')+')';
    else if(kind==='move')action=`${registers}[${instruction}[2]]=${registers}[${instruction}[3]]`;
    else if(kind==='jump')action=`${pc}=${instruction}[3]`;
    else if(kind==='falsejump')action=`if not ${registers}[${instruction}[3]] then ${pc}=${instruction}[4] end`;
