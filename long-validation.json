@@ -2,8 +2,8 @@
   "profile": "long",
   "inputBytes": 1200008,
   "lines": 50001,
-  "outputBytes": 4988821,
-  "ms": 2312,
+  "outputBytes": 4987060,
+  "ms": 1991,
   "stages": [
     "구문·VM 처리",
     "실행 흐름 처리",

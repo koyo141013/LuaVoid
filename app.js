@@ -21,7 +21,7 @@ $('run').onclick=()=>{
  const options=Object.fromEntries([...basicOptions,...advancedOptions].map(id=>[id,$(id).checked]));
  const started=Date.now();let stage='작업 시작';
  const update=()=>status(stage+' · '+((Date.now()-started)/1000).toFixed(1)+'초 · 취소 가능');
- let worker;try{worker=new Worker('worker.js?v=0.18');}catch{status('백그라운드 작업을 시작하지 못했습니다. 공개 GitHub Pages 사이트에서 다시 열어 주세요.');return;}
+ let worker;try{worker=new Worker('worker.js?v=0.19');}catch{status('백그라운드 작업을 시작하지 못했습니다. 공개 GitHub Pages 사이트에서 다시 열어 주세요.');return;}
  activeWorker=worker;$('run').disabled=true;$('cancel').disabled=false;update();timer=setInterval(update,500);
  worker.onmessage=({data})=>{
   if(activeWorker!==worker)return;

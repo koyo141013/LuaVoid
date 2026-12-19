@@ -29,8 +29,11 @@
      const values=n.fields.map(f=>expr(f.value,scope)),d=++reg,kind=array?'array'+values.length:'record:'+n.fields.map(f=>f.key.name).join(',');emit(kind,d,'{'+values.join(',')+'}');return d;
     }
     if(n.type==='CallExpression'){
-     if(n.arguments.length>32||(n.base.type==='MemberExpression'&&n.base.indexer===':')||(n.arguments.length&&n.arguments[n.arguments.length-1].type==='CallExpression'))throw 0;
-     const fn=expr(n.base,scope),saved=++reg;emit('move',saved,fn);const args=n.arguments.map(arg=>{const value=expr(arg,scope),snapshot=++reg;emit('move',snapshot,value);return snapshot;});const d=++reg;emit('call'+args.length,d,'{'+[saved,...args].join(',')+'}');return d;
+     const method=n.base.type==='MemberExpression'&&n.base.indexer===':';
+     if(n.arguments.length>(method?31:32)||(n.arguments.length&&n.arguments[n.arguments.length-1].type==='CallExpression'))throw 0;
+     let fn,receiver;
+     if(method){const value=expr(n.base.base,scope);receiver=++reg;emit('move',receiver,value);const key=expr({type:'StringLiteral',raw:JSON.stringify(n.base.identifier.name)},scope);fn=++reg;emit('index',fn,receiver,key);}else fn=expr(n.base,scope);
+     const saved=++reg;emit('move',saved,fn);const args=method?[receiver]:[];for(const arg of n.arguments){const value=expr(arg,scope),snapshot=++reg;emit('move',snapshot,value);args.push(snapshot);}const d=++reg;emit('call'+args.length,d,'{'+[saved,...args].join(',')+'}');return d;
     }
     throw 0;
    }

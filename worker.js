@@ -1,5 +1,5 @@
 'use strict';
-importScripts(...['vendor/luaparse.js','minivm.js','declarations.js','advanced.js','flow.js','compact.js','engine.js'].map(path=>path+'?v=0.18'));
+importScripts(...['vendor/luaparse.js','minivm.js','declarations.js','advanced.js','flow.js','compact.js','engine.js'].map(path=>path+'?v=0.19'));
 self.onmessage=({data})=>{
  try{
   if(typeof data.source!=='string'||new TextEncoder().encode(data.source).length>5*1024*1024)throw new Error('5 MB 이하의 코드를 입력하세요.');
