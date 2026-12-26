@@ -2,7 +2,7 @@
 const $=id=>document.getElementById(id), byteCount=s=>new TextEncoder().encode(s).length, size=s=>byteCount(s).toLocaleString()+' bytes';
 const status=s=>{$('status').textContent=s;};
 const basicOptions=['comments','strings','compact'];
-const advancedOptions=['rename','numbers','pool','flow','fields','chunks','tokens','globals','numberpool','packed','declarations','permute','sparse','booleans','operators','minivm'];
+const advancedOptions=['rename','numbers','pool','flow','fields','chunks','tokens','globals','numberpool','packed','declarations','permute','sparse','booleans','operators','minivm','decoys'];
 const presets={basic:[],strong:advancedOptions.filter(id=>id!=='globals'),maximum:advancedOptions,long:['rename','numbers','pool','chunks','packed','permute','sparse']};
 let activeWorker=null,fullOutput='',timer=null;
 function stopJob(){if(activeWorker)activeWorker.terminate();activeWorker=null;if(timer)clearInterval(timer);timer=null;$('run').disabled=false;$('cancel').disabled=true;}
@@ -11,7 +11,7 @@ function applyPreset(name){if(!presets[name])return;invalidate();for(const id of
 $('source').addEventListener('input',()=>{invalidate();$('inputSize').textContent=size($('source').value);});
 for(const id of [...basicOptions,...advancedOptions])$(id).addEventListener('change',()=>{invalidate();$('preset').value='custom';});
 $('preset').addEventListener('change',()=>{applyPreset($('preset').value);status('설정 적용 완료. 긴 코드 프리셋은 VM·흐름 분기화·토큰 압축 등을 끄고 처리 부담을 줄입니다.');});
-$('sample').onclick=()=>{$('source').value='-- Welcome to LuaVoid\nlocal function calculate(stats)\n  local result = { score = stats.power * 2 + stats.bonus }\n  return result.score\nend\nprint(calculate({power=20,bonus=2}))\n';$('source').dispatchEvent(new Event('input'));status('예제를 불러왔습니다.');};
+$('sample').onclick=()=>{$('source').value="-- Quest reward calculator\nlocal function rewardFor(quest)\n    local total = 0\n    for stage = 1, 4 do\n        total = total + quest.base\n    end\n    local reward = { coins = total + quest.bonus, rank = quest.rank }\n    return reward.coins, reward.rank\nend\n\nlocal coins, rank = rewardFor({ base = 15, bonus = 10, rank = \"Silver\" })\nprint(\"Quest reward:\", coins, rank)\n";$('source').dispatchEvent(new Event('input'));status('퀘스트 보상 예제를 불러왔습니다.');};
 $('file').onchange=async e=>{const file=e.target.files[0];if(!file)return;const input=e.target;input.value='';if(file.size>5*1024*1024){status('5 MB 이하의 파일을 선택하세요.');return;}try{$('source').value=await file.text();$('source').dispatchEvent(new Event('input'));status(file.name+' 불러오기 완료'+(file.size>256*1024?' · 긴 코드 프리셋을 권장합니다.':''));}catch{status('파일을 읽지 못했습니다.');}};
 $('cancel').onclick=()=>{if(activeWorker){stopJob();status('작업을 취소했습니다. 입력 코드는 유지됩니다.');}};
 $('run').onclick=()=>{
@@ -21,7 +21,7 @@ $('run').onclick=()=>{
  const options=Object.fromEntries([...basicOptions,...advancedOptions].map(id=>[id,$(id).checked]));
  const started=Date.now();let stage='작업 시작';
  const update=()=>status(stage+' · '+((Date.now()-started)/1000).toFixed(1)+'초 · 취소 가능');
- let worker;try{worker=new Worker('worker.js?v=0.20');}catch{status('백그라운드 작업을 시작하지 못했습니다. 공개 GitHub Pages 사이트에서 다시 열어 주세요.');return;}
+ let worker;try{worker=new Worker('worker.js?v=0.5.0');}catch{status('백그라운드 작업을 시작하지 못했습니다. 공개 GitHub Pages 사이트에서 다시 열어 주세요.');return;}
  activeWorker=worker;$('run').disabled=true;$('cancel').disabled=false;update();timer=setInterval(update,500);
  worker.onmessage=({data})=>{
   if(activeWorker!==worker)return;

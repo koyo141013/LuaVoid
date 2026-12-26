@@ -5,7 +5,7 @@
   if(!source.trim()) throw new Error('Lua / Luau 코드를 입력하세요.');
   const progress=stage=>{if(typeof options.onProgress==='function')options.onProgress(stage);};
   progress('구문·VM 처리');
-  if(options.minivm){const vm=typeof module!=='undefined'&&module.exports?require('./minivm.js'):root.LuaVoidMiniVM;source=vm.transform(source);}
+  if(options.minivm){const vm=typeof module!=='undefined'&&module.exports?require('./minivm.js'):root.LuaVoidMiniVM;source=vm.transform(source,options);}
   if(options.declarations){const declarations=typeof module!=='undefined'&&module.exports?require('./declarations.js'):root.LuaVoidDeclarations;source=declarations.transform(source);}
   progress('실행 흐름 처리');
   if(options.flow){const flow=typeof module!=='undefined'&&module.exports?require('./flow.js'):root.LuaVoidFlow;source=flow.transform(source);}

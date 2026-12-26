@@ -1,4 +1,12 @@
-local title = "Welcome to LuaVoid"
-local score = 42
-local function addBonus(amount) score=score+amount;score=score*2;return title,score end
-return addBonus(8)
+-- Quest reward calculator
+local function rewardFor(quest)
+    local total = 0
+    for stage = 1, 4 do
+        total = total + quest.base
+    end
+    local reward = { coins = total + quest.bonus, rank = quest.rank }
+    return reward.coins, reward.rank
+end
+
+local coins, rank = rewardFor({ base = 15, bonus = 10, rank = "Silver" })
+print("Quest reward:", coins, rank)

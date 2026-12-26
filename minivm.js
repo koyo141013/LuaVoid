@@ -1,7 +1,7 @@
 (function(root){
  'use strict';
  const parser=typeof module!=='undefined'&&module.exports?require('./vendor/luaparse.js'):root.luaparse;
- function transform(source){
+ function transform(source,options={}){
   let ast;try{ast=parser.parse(source,{ranges:true,comments:true,luaVersion:'5.1'});}catch(e){throw new Error('계산 함수 VM은 Lua 5.1 호환 구문만 지원합니다. '+e.message);}
   const used=new Set();function collect(n){if(!n||typeof n!=='object')return;if(n.type==='Identifier')used.add(n.name);for(const v of Object.values(n))if(v&&typeof v==='object')Array.isArray(v)?v.forEach(collect):collect(v);}collect(ast);
   const random=()=>{const a=new Uint32Array(1);root.crypto.getRandomValues(a);return a[0];};
@@ -115,7 +115,22 @@
    return `${op}==${key} then ${action}\n`;
   });
   for(let i=branches.length-1;i>0;i--){const j=random()%(i+1);[branches[i],branches[j]]=[branches[j],branches[i]];}
-  const header=`local function ${helper}(${instructions},${registers},${opcodeKey},${stride}) local ${pc}=1;while ${pc}<=#${instructions} do local ${instruction}=${instructions}[${pc}];${pc}=${pc}+1;local ${op}=(${instruction}[${layout[0]}]-${opcodeKey}-(${pc}-1)*${stride})%1000003;${branches.map((b,i)=>(i?'elseif ':'if ')+b).join('')}end end end\n`;
+  const implementation=`function(${instructions},${registers},${opcodeKey},${stride}) local ${pc}=1;while ${pc}<=#${instructions} do local ${instruction}=${instructions}[${pc}];${pc}=${pc}+1;local ${op}=(${instruction}[${layout[0]}]-${opcodeKey}-(${pc}-1)*${stride})%1000003;${branches.map((b,i)=>(i?'elseif ':'if ')+b).join('')}end end end`;
+  let header=`local ${helper}=${implementation}\n`;
+  if(options.decoys){
+   const bank=name(),usedIds=new Set(),rows=[],fakeIds=[];
+   function id(){let n;do{n=1000+random()%900000;}while(usedIds.has(n));usedIds.add(n);return n;}
+   const real=id();rows.push(`[${real}]=${implementation}`);
+   const count=8+random()%9;
+   for(let i=0;i<count;i++){
+    const key=id(),a=name(),b=name(),c=name(),d=name(),value=name(),counter=name(),seed=1000+random()%64000;
+    const next=fakeIds.length?fakeIds[random()%fakeIds.length]:null;
+    const result=next?`${bank}[${next}](${a},${b},${c},${d})`:value;
+    rows.push(`[${key}]=function(${a},${b},${c},${d}) local ${value}=${seed};for ${counter}=1,2 do ${value}=(${value}+${1+random()%3000})%65521 end;if ${value}>=0 then return ${result} end;return ${value} end`);fakeIds.push(key);
+   }
+   for(let i=rows.length-1;i>0;i--){const j=random()%(i+1);[rows[i],rows[j]]=[rows[j],rows[i]];}
+   header=`local ${helper};do local ${bank};${bank}={${rows.join(',')}};${helper}=function(...) return ${bank}[${real}](...) end end\n`;
+  }
   edits.push({start:ast.body[0].range[0],end:ast.body[0].range[0],text:header});edits.sort((a,b)=>a.start-b.start||a.end-b.end);
   const parts=[];let cursor=0;for(const e of edits){parts.push(source.slice(cursor,e.start),e.text);cursor=e.end;}parts.push(source.slice(cursor));
   const output=parts.join('');parser.parse(output,{luaVersion:'5.1'});return output;
