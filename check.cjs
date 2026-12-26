@@ -3,9 +3,14 @@ const {transform}=require('./engine.js');
 const notice='--- This script has been obfuscated with AntiLuaVoid.\n';
 const header=transform('return 1').slice(0,-'return 1'.length);
 assert(header.startsWith(notice+'--[[\n'));
-assert.equal(header.split('\n').slice(2,-2).length,8);
-assert(header.split('\n').slice(2,-2).every(line=>/^[ █]+$/.test(line)));
-assert(header.includes('██████'));
+const words=header.split('\n').slice(2,-2).join('\n').split('\n\n');
+assert.equal(words.length,2);
+for(const word of words){
+ const lines=word.split('\n');
+ assert.equal(lines.length,7);
+ assert(lines.every(line=>/^[ █]+$/.test(line)&&line.length<=70));
+}
+assert(words[0].length<words[1].length);
 assert(header.endsWith(']]\n'));
 assert.equal(transform(header+'return 1',{tokens:true,comments:true}),header+'return 1');
 assert.equal(transform((header+'return 1').replaceAll('\n','\r\n')),header+'return 1');

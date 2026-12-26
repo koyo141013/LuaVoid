@@ -92,12 +92,23 @@
    let statements=0;
    function literalNumber(n){if(n.type==='NumericLiteral'&&Number.isFinite(n.value)&&Math.abs(n.value)<=1000000)return n.value;if(n.type==='UnaryExpression'&&n.operator==='-'&&n.argument.type==='NumericLiteral')return -literalNumber(n.argument);throw 0;}
    function block(body,scope,breaks){for(const s of body){if(++statements>128)throw 0;
-    if(s.type==='AssignmentStatement'&&s.variables.length===1&&s.init.length===1&&['IndexExpression','MemberExpression'].includes(s.variables[0].type)){
-     const target=s.variables[0];if(target.type==='MemberExpression'&&target.indexer!=='.')throw 0;
-     const base=expr(target.base,scope),table=++reg;emit('move',table,base);const key=expr(target.type==='IndexExpression'?target.index:{type:'StringLiteral',raw:JSON.stringify(target.identifier.name)},scope),savedKey=++reg;emit('move',savedKey,key);const value=expr(s.init[0],scope);emit('setindex',table,savedKey,value);
-    }
-    else if(s.type==='LocalStatement'||s.type==='AssignmentStatement'){
-     if(s.variables.length>128||s.variables.some(v=>v.type!=='Identifier'||(s.type==='AssignmentStatement'&&!scope.has(v.name))))throw 0;
+    if(s.type==='LocalStatement'||s.type==='AssignmentStatement'){
+     if(s.variables.length>128)throw 0;
+     const declaring=s.type==='LocalStatement';
+     // Resolve every target before evaluating the right hand side.
+     const targets=s.variables.map(target=>{
+      if(target.type==='Identifier'){
+       if(!declaring&&!scope.has(target.name))throw 0;
+       return {slot:declaring?++reg:scope.get(target.name)};
+      }
+      if(declaring||!(target.type==='IndexExpression'||target.indexer==='.'))throw 0;
+      const base=expr(target.base,scope),table=++reg;
+      emit('move',table,base);
+      const keyNode=target.type==='IndexExpression'?target.index:{type:'StringLiteral',raw:JSON.stringify(target.identifier.name)};
+      const key=expr(keyNode,scope),savedKey=++reg;
+      emit('move',savedKey,key);
+      return {table,key:savedKey};
+     });
      const values=[];
      for(const [index,node] of s.init.entries()){
       const result=expr(node,scope);
@@ -115,7 +126,14 @@
        values.push(snapshot);
       }
      }
-     const stores=[];for(let i=0;i<s.variables.length;i++){let value=values[i];if(value===undefined){value=++reg;emit('const',value,'nil');}const slot=s.type==='LocalStatement'?++reg:scope.get(s.variables[i].name);stores.push([slot,value]);if(s.type==='LocalStatement')scope.set(s.variables[i].name,slot);}if(s.type==='AssignmentStatement')stores.reverse();for(const [slot,value] of stores)emit('move',slot,value);
+     if(declaring)s.variables.forEach((variable,i)=>scope.set(variable.name,targets[i].slot));
+     const stores=targets.map((target,i)=>{
+      let value=values[i];
+      if(value===undefined){value=++reg;emit('const',value,'nil');}
+      return target.slot?['move',target.slot,value]:['setindex',target.table,target.key,value];
+     });
+     if(!declaring)stores.reverse();
+     for(const store of stores)emit(...store);
     }
     else if(s.type==='ReturnStatement'){
      if(s.arguments.length>32)throw 0;

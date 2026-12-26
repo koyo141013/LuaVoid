@@ -4,14 +4,21 @@
  const notice='--- This script has been obfuscated with AntiLuaVoid.';
  const signature=`${notice}
 --[[
-    ████                        ███████         ██
-   ██ ██          ██   ██       ██              ██                                                                 ██
-  ██  ██          ██            ██              ██                                                                 ██
-  ██  ██ ██ ███  █████ ██       ██████  ██ ███  ██ ███   ████   ██ ███   █████  ████   ██ ██ ███   ████   ██ ███  █████
- ███████ ███  ██  ██   ██       ██      ███  ██ ███  ██      ██ ███  ██ ██     ██   ██ ███  ██ ██ ██   ██ ███  ██  ██
- ██   ██ ██   ██  ██   ██       ██      ██   ██ ██   ██  ██████ ██   ██ ██     ███████ ██   ██ ██ ███████ ██   ██  ██
-██    ██ ██   ██  ██   ██       ██      ██   ██ ██   ██ ██   ██ ██   ██ ██     ██      ██   ██ ██ ██      ██   ██  ██
-██    ██ ██   ██   ███ ██       ███████ ██   ██ ██   ██  ███ ██ ██   ██  █████  █████  ██   ██ ██  █████  ██   ██   ███
+ ███               █
+█   █        █
+█   █ █ ██  ████   █
+█████ ██  █  █     █
+█   █ █   █  █     █
+█   █ █   █  █  █  █
+█   █ █   █   ██   █
+
+█████       █
+█           █                                                  █
+█     █ ██  █ ██   ███  █ ██   ███   ███  ███ ██   ███  █ ██  ████
+████  ██  █ ██  █     █ ██  █ █   █ █   █ █  █  █ █   █ ██  █  █
+█     █   █ █   █  ████ █   █ █     █████ █  █  █ █████ █   █  █
+█     █   █ █   █ █   █ █   █ █   █ █     █  █  █ █     █   █  █  █
+█████ █   █ █   █  ████ █   █  ███   ████ █  █  █  ████ █   █   ██
 ]]`;
  function transform(source, options={}){
   const transformed=transformBody(source,options);
@@ -25,7 +32,8 @@
   const content=source.slice(start.length);
   if(content.startsWith(notice)){
    const oldHeader=content.match(/^--- This script has been obfuscated with AntiLuaVoid\.\r?\n--\[\[\r?\n +𝓐𝓷𝓽𝓲 𝓔𝓷𝓱𝓪𝓷𝓬𝓮𝓶𝓮𝓷𝓽\r?\n[ █\r\n]+\]\]\r?\n/);
-   const prefix=oldHeader?.[0]||[signature,notice].flatMap(s=>[s+'\n',s.replace(/\n/g,'\r\n')+'\r\n']).find(s=>content.startsWith(s));
+   const blockHeader=content.match(/^--- This script has been obfuscated with AntiLuaVoid\.\r?\n--\[\[\r?\n[ █\r\n]+\]\]\r?\n/);
+   const prefix=oldHeader?.[0]||blockHeader?.[0]||content.match(/^--- This script has been obfuscated with AntiLuaVoid\.\r?\n/)?.[0];
    if(prefix)source=start+content.slice(prefix.length);
   }
   if(!source.trim()) throw new Error('Lua / Luau 코드를 입력하세요.');
