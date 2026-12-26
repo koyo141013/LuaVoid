@@ -1,7 +1,16 @@
 (function(root){
  'use strict';
  const bytes=s=>new TextEncoder().encode(s);
+ const notice='--- This script has been obfuscated with AntiLuaVoid.';
  function transform(source, options={}){
+  const transformed=transformBody(source,options);
+  const body=options.compact?transformed.trimStart():transformed;
+  const shebang=body.match(/^#![^\r\n]*/)?.[0];
+  if(!shebang)return notice+'\n'+body;
+  return shebang+'\n'+notice+'\n'+body.slice(shebang.length).replace(/^(?:\r\n|\n\r|\r|\n)/,'');
+ }
+ function transformBody(source, options){
+  source=source.replace(/^(#![^\r\n]*(?:\r\n|\n\r|\r|\n))?--- This script has been obfuscated with AntiLuaVoid\.(?:\r\n|\n\r|\r|\n|$)/, '$1');
   if(!source.trim()) throw new Error('Lua / Luau 코드를 입력하세요.');
   const progress=stage=>{if(typeof options.onProgress==='function')options.onProgress(stage);};
   progress('구문·VM 처리');

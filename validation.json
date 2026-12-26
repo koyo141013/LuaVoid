@@ -1,5 +1,5 @@
 {
-  "version": "0.5.0",
+  "version": "0.5.1",
   "runtime": "Fengari 0.1.5 (Lua 5.3)",
   "fixtures": 80,
   "optionCombinations": 12,
@@ -10,7 +10,7 @@
   "robloxLuauTested": false,
   "browserUiTested": false,
   "difficultyMultiplierMeasured": false,
-  "focusedVmExecutionComparisonsPassed": 1560,
+  "focusedVmExecutionComparisonsPassed": 1800,
   "randomizedVmStructureChecksPassed": 30,
   "decoyBankStructureChecksPassed": 30,
   "decoysPerBank": {
@@ -19,5 +19,7 @@
   },
   "example": "Quest reward: 70, Silver",
   "publishedUrl": "https://koyo141013.github.io/LuaVoid/",
-  "longCodeReport": "long-validation.json"
+  "longCodeReport": "long-validation.json",
+  "headerChecked": true,
+  "vmCoverageChecked": true
 }

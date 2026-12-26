@@ -21,7 +21,7 @@ $('run').onclick=()=>{
  const options=Object.fromEntries([...basicOptions,...advancedOptions].map(id=>[id,$(id).checked]));
  const started=Date.now();let stage='작업 시작';
  const update=()=>status(stage+' · '+((Date.now()-started)/1000).toFixed(1)+'초 · 취소 가능');
- let worker;try{worker=new Worker('worker.js?v=0.5.0');}catch{status('백그라운드 작업을 시작하지 못했습니다. 공개 GitHub Pages 사이트에서 다시 열어 주세요.');return;}
+ let worker;try{worker=new Worker('worker.js?v=0.5.1');}catch{status('백그라운드 작업을 시작하지 못했습니다. 공개 GitHub Pages 사이트에서 다시 열어 주세요.');return;}
  activeWorker=worker;$('run').disabled=true;$('cancel').disabled=false;update();timer=setInterval(update,500);
  worker.onmessage=({data})=>{
   if(activeWorker!==worker)return;
@@ -31,12 +31,13 @@ $('run').onclick=()=>{
    fullOutput=data.output;stopJob();const limit=200000;$('output').value=fullOutput.slice(0,limit);$('outputSize').textContent=size(fullOutput);
    $('previewNote').textContent=fullOutput.length>limit?'미리보기는 앞 200,000자입니다. 복사·다운로드에는 전체 결과가 포함됩니다.':'';
    $('copy').disabled=$('download').disabled=false;
-   status('변환 완료 · '+((Date.now()-started)/1000).toFixed(1)+'초 · 결과 크기 '+(byteCount(fullOutput)/inputBytes).toFixed(2)+'배 · 대상 환경에서 실행을 확인하세요.');
+   const coverage=data.vmStats?' · VM 적용 '+data.vmStats.applied+'/'+data.vmStats.total+'개 함수':'';
+   status('변환 완료'+coverage+' · '+((Date.now()-started)/1000).toFixed(1)+'초 · 결과 크기 '+(byteCount(fullOutput)/inputBytes).toFixed(2)+'배');
   }
  };
  worker.onerror=()=>{if(activeWorker!==worker)return;stopJob();status('백그라운드 처리에 실패했습니다. 긴 코드 프리셋을 선택하거나 공개 사이트를 새로고침해 주세요.');};
  try{worker.postMessage({source,options});}catch{stopJob();status('작업 전송에 실패했습니다. 다시 시도해 주세요.');}
 };
 $('copy').onclick=async()=>{try{await navigator.clipboard.writeText(fullOutput);status('전체 결과를 복사했습니다.');}catch{status('클립보드 복사에 실패했습니다. 다운로드로 전체 결과를 저장하세요.');}};
-$('download').onclick=()=>{const url=URL.createObjectURL(new Blob([fullOutput],{type:'text/plain;charset=utf-8'}));const a=document.createElement('a');a.href=url;a.download='luavoid-output.lua';a.click();setTimeout(()=>URL.revokeObjectURL(url),1000);status('전체 결과 다운로드를 시작했습니다.');};
+$('download').onclick=()=>{const url=URL.createObjectURL(new Blob([fullOutput],{type:'text/plain;charset=utf-8'}));const a=document.createElement('a');a.href=url;a.download='AntiLuaVoid-output.lua';a.click();setTimeout(()=>URL.revokeObjectURL(url),1000);status('전체 결과 다운로드를 시작했습니다.');};
 applyPreset('strong');
