@@ -71,8 +71,21 @@
    const params=[];if(parameterCount>fn.parameters.length)params.push('self');params.push(...fn.parameters.map(p=>p.name));
    const start=fn.body[0].range[0],end=fn.body[fn.body.length-1].range[1];
    const comments=ast.comments.filter(c=>c.range[0]>=start&&c.range[1]<=end).map(c=>source.slice(...c.range)+'\n').join('');
-   const opcodeKey=1+random()%1000002;
-   return {start,end,text:comments+'return '+helper+'({'+code.map(row=>{const fields=Array(4).fill('0');row.forEach((v,i)=>{fields[layout[i]-1]=i===0?(v+opcodeKey)%1000003:v;});return '{'+fields.join(',')+'}';}).join(',')+'},{'+params.join(',')+'},'+opcodeKey+')\n'};
+   const opcodeKey=1+random()%1000002,stride=1+random()%4096;
+   const registers=new Map(),addresses=new Set();for(let i=1;i<=reg;i++){let address;do{address=1000+random()%999000;}while(addresses.has(address));addresses.add(address);registers.set(i,address);}
+   const kinds=new Map(Array.from(opcodes,([kind,id])=>[id,kind]));
+   function mapped(id){if(!registers.has(Number(id)))throw new Error('VM 레지스터 주소가 유효하지 않습니다.');return registers.get(Number(id));}
+   function encode(row,position){const values=row.slice(),kind=kinds.get(row[0]);let roles=[];
+    if(kind==='const')roles=[1];else if(kind==='return')roles=[2];else if(kind==='jump')roles=[];else if(kind==='falsejump'||kind==='truejump')roles=[2];
+    else if(['neg','not','length','move'].includes(kind))roles=[1,2];
+    else if(/^ret\d+$/.test(kind)||/^array\d+$/.test(kind)||kind.startsWith('record:')||/^call\d+$/.test(kind)){
+     if(!/^ret/.test(kind))roles=[1];const list=String(values[2]).slice(1,-1);values[2]='{'+(list?list.split(',').map(mapped).join(','):'')+'}';
+    }else roles=[1,2,3];
+    for(const field of roles)values[field]=mapped(values[field]);
+    values[0]=(values[0]+opcodeKey+(position+1)*stride)%1000003;
+    const fields=Array(4).fill('0');values.forEach((value,i)=>{fields[layout[i]-1]=value;});return '{'+fields.join(',')+'}';
+   }
+   return {start,end,text:comments+'return '+helper+'({'+code.map(encode).join(',')+'},{'+params.map((param,i)=>'['+mapped(i+1)+']='+param).join(',')+'},'+opcodeKey+','+stride+')\n'};
   }
   const edits=[];
   function visit(n){if(!n||typeof n!=='object')return;if(Array.isArray(n)){n.forEach(visit);return;}
@@ -80,7 +93,7 @@
    for(const v of Object.values(n))if(v&&typeof v==='object')visit(v);
   }visit(ast);
   if(!edits.length)return source;
-  const instructions=name(),registers=name(),pc=name(),instruction=name(),op=name(),opcodeKey=name();
+  const instructions=name(),registers=name(),pc=name(),instruction=name(),op=name(),opcodeKey=name(),stride=name();
   const branches=Array.from(opcodes,([kind,key])=>{
    let action;if(kind==='const')action=`${registers}[${instruction}[2]]=${instruction}[3]`;
    else if(kind==='return')action=`return ${registers}[${instruction}[3]]`;
@@ -102,7 +115,7 @@
    return `${op}==${key} then ${action}\n`;
   });
   for(let i=branches.length-1;i>0;i--){const j=random()%(i+1);[branches[i],branches[j]]=[branches[j],branches[i]];}
-  const header=`local function ${helper}(${instructions},${registers},${opcodeKey}) local ${pc}=1;while ${pc}<=#${instructions} do local ${instruction}=${instructions}[${pc}];${pc}=${pc}+1;local ${op}=(${instruction}[${layout[0]}]-${opcodeKey})%1000003;${branches.map((b,i)=>(i?'elseif ':'if ')+b).join('')}end end end\n`;
+  const header=`local function ${helper}(${instructions},${registers},${opcodeKey},${stride}) local ${pc}=1;while ${pc}<=#${instructions} do local ${instruction}=${instructions}[${pc}];${pc}=${pc}+1;local ${op}=(${instruction}[${layout[0]}]-${opcodeKey}-(${pc}-1)*${stride})%1000003;${branches.map((b,i)=>(i?'elseif ':'if ')+b).join('')}end end end\n`;
   edits.push({start:ast.body[0].range[0],end:ast.body[0].range[0],text:header});edits.sort((a,b)=>a.start-b.start||a.end-b.end);
   const parts=[];let cursor=0;for(const e of edits){parts.push(source.slice(cursor,e.start),e.text);cursor=e.end;}parts.push(source.slice(cursor));
   const output=parts.join('');parser.parse(output,{luaVersion:'5.1'});return output;

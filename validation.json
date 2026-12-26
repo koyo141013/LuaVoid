@@ -1,5 +1,5 @@
 {
-  "version": "0.19",
+  "version": "0.20",
   "runtime": "Fengari 0.1.5 (Lua 5.3)",
   "fixtures": 80,
   "optionCombinations": 12,
@@ -11,6 +11,7 @@
   "browserUiTested": false,
   "difficultyMultiplierMeasured": false,
   "focusedVmExecutionComparisonsPassed": 1540,
+  "randomizedVmStructureChecksPassed": 30,
   "publishedUrl": "https://koyo141013.github.io/LuaVoid/",
   "longCodeReport": "long-validation.json"
 }
