@@ -2,15 +2,52 @@
  'use strict';
  const bytes=s=>new TextEncoder().encode(s);
  const notice='--- This script has been obfuscated with AntiLuaVoid.';
+ const signature=`${notice}
+--[[
+                         𝓐𝓷𝓽𝓲 𝓔𝓷𝓱𝓪𝓷𝓬𝓮𝓶𝓮𝓷𝓽
+                  ██████
+                                    ██████████████████
+                                ██████████████████████████
+                              ██████████████████████████████
+                            ██████████████████████████████████
+                           ████████████████████████████████████
+                          ██████████████████████████████████████
+                          ██████████████████████████████████████
+                          ██████████████████████████████████████
+                          ██████       ████████████       ███████
+                          ███████         ██████         ███████
+                          ██████████      ███████     ██████████
+                           ████████████████████████████████████
+                            ██████████████████████████████████
+                        ██████████████████████████████████████████
+                     ████████████████████████████████████████████████
+                   ██████████     ██████████████████████     ██████████
+                 ███████         ████████████████████████         ███████
+                ██████          ███████ ██████████ ███████          ██████
+                █████         ███████   ███████████  ███████         █████
+                █████        ██████    █████  █████    ██████         ████
+                 █████████  █████      █████  █████      █████  ██████████
+                   █████   █████       █████  █████       █████   █████
+                           █████       █████  █████       █████
+                            █████████   ████  ████   █████████
+                              █████      ████████      █████
+]]`;
  function transform(source, options={}){
   const transformed=transformBody(source,options);
   const body=options.compact?transformed.trimStart():transformed;
   const shebang=body.match(/^#![^\r\n]*/)?.[0];
-  if(!shebang)return notice+'\n'+body;
-  return shebang+'\n'+notice+'\n'+body.slice(shebang.length).replace(/^(?:\r\n|\n\r|\r|\n)/,'');
+  if(!shebang)return signature+'\n'+body;
+  return shebang+'\n'+signature+'\n'+body.slice(shebang.length).replace(/^(?:\r\n|\n\r|\r|\n)/,'');
  }
  function transformBody(source, options){
-  source=source.replace(/^(#![^\r\n]*(?:\r\n|\n\r|\r|\n))?--- This script has been obfuscated with AntiLuaVoid\.(?:\r\n|\n\r|\r|\n|$)/, '$1');
+  const start=source.match(/^#![^\r\n]*(?:\r\n|\n\r|\r|\n)/)?.[0]||'';
+  const content=source.slice(start.length);
+  if(content.startsWith(notice)){
+   for(const previous of [signature,notice]){
+    const prefix=content.includes('\r\n')?previous.replace(/\n/g,'\r\n')+'\r\n':previous+'\n';
+    if(content.startsWith(prefix)){source=start+content.slice(prefix.length);break;}
+   }
+  }
   if(!source.trim()) throw new Error('Lua / Luau 코드를 입력하세요.');
   const progress=stage=>{if(typeof options.onProgress==='function')options.onProgress(stage);};
   progress('구문·VM 처리');

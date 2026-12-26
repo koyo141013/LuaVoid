@@ -1,5 +1,5 @@
 {
-  "version": "0.5.1",
+  "version": "0.5.2",
   "runtime": "Fengari 0.1.5 (Lua 5.3)",
   "fixtures": 80,
   "optionCombinations": 12,

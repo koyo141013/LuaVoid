@@ -1,6 +1,13 @@
 const assert=require('node:assert/strict');
 const {transform}=require('./engine.js');
-const header='--- This script has been obfuscated with AntiLuaVoid.\n';
+const notice='--- This script has been obfuscated with AntiLuaVoid.\n';
+const header=transform('return 1').slice(0,-'return 1'.length);
+assert(header.startsWith(notice+'--[[\n'));
+assert(header.includes('𝓐𝓷𝓽𝓲 𝓔𝓷𝓱𝓪𝓷𝓬𝓮𝓶𝓮𝓷𝓽'));
+assert(header.includes('██████'));
+assert(header.endsWith(']]\n'));
+assert.equal(transform(header+'return 1',{tokens:true,comments:true}),header+'return 1');
+assert.equal(transform((header+'return 1').replaceAll('\n','\r\n')),header+'return 1');
 function t(source,options){
  const result=transform(source,options);
  assert(result.startsWith(header));
