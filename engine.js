@@ -4,33 +4,14 @@
  const notice='--- This script has been obfuscated with AntiLuaVoid.';
  const signature=`${notice}
 --[[
-                         𝓐𝓷𝓽𝓲 𝓔𝓷𝓱𝓪𝓷𝓬𝓮𝓶𝓮𝓷𝓽
-                  ██████
-                                    ██████████████████
-                                ██████████████████████████
-                              ██████████████████████████████
-                            ██████████████████████████████████
-                           ████████████████████████████████████
-                          ██████████████████████████████████████
-                          ██████████████████████████████████████
-                          ██████████████████████████████████████
-                          ██████       ████████████       ███████
-                          ███████         ██████         ███████
-                          ██████████      ███████     ██████████
-                           ████████████████████████████████████
-                            ██████████████████████████████████
-                        ██████████████████████████████████████████
-                     ████████████████████████████████████████████████
-                   ██████████     ██████████████████████     ██████████
-                 ███████         ████████████████████████         ███████
-                ██████          ███████ ██████████ ███████          ██████
-                █████         ███████   ███████████  ███████         █████
-                █████        ██████    █████  █████    ██████         ████
-                 █████████  █████      █████  █████      █████  ██████████
-                   █████   █████       █████  █████       █████   █████
-                           █████       █████  █████       █████
-                            █████████   ████  ████   █████████
-                              █████      ████████      █████
+    ████                        ███████         ██
+   ██ ██          ██   ██       ██              ██                                                                 ██
+  ██  ██          ██            ██              ██                                                                 ██
+  ██  ██ ██ ███  █████ ██       ██████  ██ ███  ██ ███   ████   ██ ███   █████  ████   ██ ██ ███   ████   ██ ███  █████
+ ███████ ███  ██  ██   ██       ██      ███  ██ ███  ██      ██ ███  ██ ██     ██   ██ ███  ██ ██ ██   ██ ███  ██  ██
+ ██   ██ ██   ██  ██   ██       ██      ██   ██ ██   ██  ██████ ██   ██ ██     ███████ ██   ██ ██ ███████ ██   ██  ██
+██    ██ ██   ██  ██   ██       ██      ██   ██ ██   ██ ██   ██ ██   ██ ██     ██      ██   ██ ██ ██      ██   ██  ██
+██    ██ ██   ██   ███ ██       ███████ ██   ██ ██   ██  ███ ██ ██   ██  █████  █████  ██   ██ ██  █████  ██   ██   ███
 ]]`;
  function transform(source, options={}){
   const transformed=transformBody(source,options);
@@ -43,10 +24,9 @@
   const start=source.match(/^#![^\r\n]*(?:\r\n|\n\r|\r|\n)/)?.[0]||'';
   const content=source.slice(start.length);
   if(content.startsWith(notice)){
-   for(const previous of [signature,notice]){
-    const prefix=content.includes('\r\n')?previous.replace(/\n/g,'\r\n')+'\r\n':previous+'\n';
-    if(content.startsWith(prefix)){source=start+content.slice(prefix.length);break;}
-   }
+   const oldHeader=content.match(/^--- This script has been obfuscated with AntiLuaVoid\.\r?\n--\[\[\r?\n +𝓐𝓷𝓽𝓲 𝓔𝓷𝓱𝓪𝓷𝓬𝓮𝓶𝓮𝓷𝓽\r?\n[ █\r\n]+\]\]\r?\n/);
+   const prefix=oldHeader?.[0]||[signature,notice].flatMap(s=>[s+'\n',s.replace(/\n/g,'\r\n')+'\r\n']).find(s=>content.startsWith(s));
+   if(prefix)source=start+content.slice(prefix.length);
   }
   if(!source.trim()) throw new Error('Lua / Luau 코드를 입력하세요.');
   const progress=stage=>{if(typeof options.onProgress==='function')options.onProgress(stage);};

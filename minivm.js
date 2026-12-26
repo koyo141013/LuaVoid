@@ -6,10 +6,10 @@
   const used=new Set();function collect(n){if(!n||typeof n!=='object')return;if(n.type==='Identifier')used.add(n.name);for(const v of Object.values(n))if(v&&typeof v==='object')Array.isArray(v)?v.forEach(collect):collect(v);}collect(ast);
   const random=()=>{const a=new Uint32Array(1);root.crypto.getRandomValues(a);return a[0];};
   function name(){let s;do{s='_LVvm'+random().toString(36)+random().toString(36);}while(used.has(s));used.add(s);return s;}
-  const helper=name(),opcodes=new Map(),keys=new Set();
+  const helper=name(),opcodes=new Map(),keys=new Set(),kinds=new Map();
   let totalFunctions=0;
   // luaparse omits grouping parentheses from the call node's range.
-  function expands(node){
+  function expands(node,outerCall){
    if(node?.type!=='CallExpression')return false;
    let end=node.range[1];
    for(const comment of ast.comments){
@@ -17,10 +17,11 @@
     if(source.slice(end,comment.range[0]).trim())break;
     end=comment.range[1];
    }
+   if(outerCall)return !source.slice(end,outerCall.range[1]-1).trim();
    return source.slice(end).trimStart()[0]!==')';
   }
   const layout=[1,2,3,4];for(let i=3;i>0;i--){const j=random()%(i+1);[layout[i],layout[j]]=[layout[j],layout[i]];}if(layout.every((v,i)=>v===i+1))layout.push(layout.shift());
-  function opcode(op){if(!opcodes.has(op)){let n;do{n=1000+random()%900000;}while(keys.has(n));keys.add(n);opcodes.set(op,n);}return opcodes.get(op);}
+  function opcode(op){if(!opcodes.has(op)){let n;do{n=1000+random()%900000;}while(keys.has(n));keys.add(n);opcodes.set(op,n);kinds.set(n,op);}return opcodes.get(op);}
   function compile(fn){
    if(fn.parameters.some(p=>p.type!=='Identifier')||!fn.body.length||fn.body.length>128)return null;
    const env=new Map(),code=[];let reg=0;
@@ -28,6 +29,30 @@
    for(const p of fn.parameters)env.set(p.name,++reg);
    const parameterCount=reg;
    const emit=(op,d,a,b)=>{const row=[opcode(op),d,a,b].filter(x=>x!==undefined);code.push(row);return row;};
+   function prepareCall(node,scope){
+    const method=node.base.type==='MemberExpression'&&node.base.indexer===':';
+    if(node.arguments.length>(method?31:32))throw 0;
+    const args=[];
+    let fn;
+    if(method){
+     const receiver=expr(node.base.base,scope);
+     args.push(receiver);
+     const key=expr({type:'StringLiteral',raw:JSON.stringify(node.base.identifier.name)},scope);
+     fn=++reg;
+     emit('index',fn,receiver,key);
+    }else fn=expr(node.base,scope);
+    const tail=node.arguments.at(-1);
+    const nested=expands(tail,node);
+    for(const arg of node.arguments.slice(0,nested?-1:undefined))args.push(expr(arg,scope));
+    const slots=[fn,...args];
+    const arities=[args.length];
+    if(nested){
+     const inner=prepareCall(tail,scope);
+     slots.push(...inner.slots);
+     arities.push(...inner.arities);
+    }
+    return {slots,arities};
+   }
    function expr(n,scope){
     if(n.type==='Identifier'){if(!scope.has(n.name))throw 0;return scope.get(n.name);}
     if(['NumericLiteral','BooleanLiteral','NilLiteral','StringLiteral'].includes(n.type)){const d=++reg;emit('const',d,n.type==='NilLiteral'?'nil':n.raw||String(n.value));return d;}
@@ -38,7 +63,7 @@
     if(n.type==='TableConstructorExpression'){
      if(n.fields.length>32)throw 0;
      const last=n.fields.at(-1);
-     if(last?.type==='TableValue'&&last.value.type==='CallExpression')throw 0;
+     const expandLast=last?.type==='TableValue'&&expands(last.value);
      const values=[],shape=[];
      for(const field of n.fields){
       const keyed=field.type!=='TableValue';
@@ -46,21 +71,20 @@
        const key=field.type==='TableKey'?field.key:{type:'StringLiteral',raw:JSON.stringify(field.key.name)};
        values.push(expr(key,scope));
       }
+      if(expandLast&&field===last)break;
       shape.push(keyed?'k':'v');
       values.push(expr(field.value,scope));
      }
+     const tail=expandLast?prepareCall(last.value,scope):null;
      const d=++reg;
-     emit('table:'+shape.join(''),d,'{'+values.join(',')+'}');
+     if(tail)values.push(...tail.slots);
+     emit('table:'+shape.join('')+':'+(tail?tail.arities.join(':'):''),d,'{'+values.join(',')+'}');
      return d;
     }
     if(n.type==='CallExpression'){
-     const method=n.base.type==='MemberExpression'&&n.base.indexer===':';
-     if(n.arguments.length>(method?31:32)||(n.arguments.length&&n.arguments[n.arguments.length-1].type==='CallExpression'))throw 0;
-     let fn,receiver;
-     if(method){const value=expr(n.base.base,scope);receiver=++reg;emit('move',receiver,value);const key=expr({type:'StringLiteral',raw:JSON.stringify(n.base.identifier.name)},scope);fn=++reg;emit('index',fn,receiver,key);}else fn=expr(n.base,scope);
-     const saved=++reg;emit('move',saved,fn);const args=method?[receiver]:[];for(const arg of n.arguments){const value=expr(arg,scope),snapshot=++reg;emit('move',snapshot,value);args.push(snapshot);}
+     const {slots,arities}=prepareCall(n,scope);
      const d=++reg;
-     emit('call'+args.length,d,'{'+[saved,...args].join(',')+'}');
+     emit('call:'+arities.join(':'),d,'{'+slots.join(',')+'}');
      return d;
     }
     throw 0;
@@ -82,7 +106,7 @@
        if(count>32)throw 0;
        const call=code.pop();
        const destinations=Array.from({length:count},()=>++reg);
-       emit('multi:'+count+':'+(node.arguments.length+(node.base.indexer===':'?1:0)),0,
+       emit('multi:'+count+':'+kinds.get(call[0]).slice(5),0,
         call[2].slice(0,-1)+','+destinations.join(',')+'}');
        values.push(...destinations);
       }else{
@@ -100,8 +124,7 @@
      if(expands(last)){
       const call=code.pop();
       const prefix=values.slice(0,-1);
-      const args=last.arguments.length+(last.base.indexer===':'?1:0);
-      emit('tail:'+prefix.length+':'+args,0,'{'+[...prefix,call[2].slice(1,-1)].join(',')+'}');
+      emit('tail:'+prefix.length+':'+kinds.get(call[0]).slice(5),0,'{'+[...prefix,call[2].slice(1,-1)].join(',')+'}');
      }else if(values.length===1)emit('return',0,values[0]);
      else emit('ret'+values.length,0,'{'+values.join(',')+'}');
     }
@@ -127,12 +150,11 @@
    const comments=ast.comments.filter(c=>c.range[0]>=start&&c.range[1]<=end).map(c=>source.slice(...c.range)+'\n').join('');
    const opcodeKey=1+random()%1000002,stride=1+random()%4096;
    const registers=new Map(),addresses=new Set();for(let i=1;i<=reg;i++){let address;do{address=1000+random()%999000;}while(addresses.has(address));addresses.add(address);registers.set(i,address);}
-   const kinds=new Map(Array.from(opcodes,([kind,id])=>[id,kind]));
    function mapped(id){if(!registers.has(Number(id)))throw new Error('VM 레지스터 주소가 유효하지 않습니다.');return registers.get(Number(id));}
    function encode(row,position){const values=row.slice(),kind=kinds.get(row[0]);let roles=[];
     if(kind==='const')roles=[1];else if(kind==='return')roles=[2];else if(kind==='jump')roles=[];else if(kind==='falsejump'||kind==='truejump')roles=[2];
     else if(['neg','not','length','move'].includes(kind))roles=[1,2];
-    else if(/^ret\d+$/.test(kind)||kind.startsWith('table:')||/^call\d+$/.test(kind)||kind.startsWith('multi:')||kind.startsWith('tail:')){
+    else if(/^ret\d+$/.test(kind)||kind.startsWith('table:')||kind.startsWith('call:')||kind.startsWith('multi:')||kind.startsWith('tail:')){
      if(kind.startsWith('table:')||kind.startsWith('call'))roles=[1];
      const list=String(values[2]).slice(1,-1);values[2]='{'+(list?list.split(',').map(mapped).join(','):'')+'}';
     }else roles=[1,2,3];
@@ -151,6 +173,14 @@
   if(!edits.length)return source;
   const instructions=name(),registers=name(),pc=name(),instruction=name(),op=name(),opcodeKey=name(),stride=name();
   const branches=Array.from(opcodes,([kind,key])=>{
+   let index=0;
+   const next=()=>`${registers}[${instruction}[3][${++index}]]`;
+   function renderCall(arities){
+    const fn=next();
+    const args=Array.from({length:Number(arities[0])},next);
+    if(arities.length>1)args.push(renderCall(arities.slice(1)));
+    return fn+'('+args.join(',')+')';
+   }
    let action;if(kind==='const')action=`${registers}[${instruction}[2]]=${instruction}[3]`;
    else if(kind==='return')action=`return ${registers}[${instruction}[3]]`;
    else if(/^ret\d+$/.test(kind))action='return '+Array.from({length:Number(kind.slice(3))},(_,i)=>`${registers}[${instruction}[3][${i+1}]]`).join(',');
@@ -160,21 +190,23 @@
    else if(kind==='index')action=`${registers}[${instruction}[2]]=${registers}[${instruction}[3]][${registers}[${instruction}[4]]]`;
    else if(kind==='setindex')action=`${registers}[${instruction}[2]][${registers}[${instruction}[3]]]=${registers}[${instruction}[4]]`;
    else if(kind.startsWith('table:')){
-    let index=0;
-    const next=()=>`${registers}[${instruction}[3][${++index}]]`;
-    const fields=Array.from(kind.slice(6),type=>type==='k'?'['+next()+']='+next():next());
+    const [,shape,...arities]=kind.split(':');
+    const fields=Array.from(shape,type=>type==='k'?'['+next()+']='+next():next());
+    if(arities[0]!=='')fields.push(renderCall(arities));
     action=`${registers}[${instruction}[2]]={${fields.join(',')}}`;
    }
    else if(kind.startsWith('multi:')||kind.startsWith('tail:')){
-    const [mode,count,arity]=kind.split(':');
-    const offset=mode==='tail'?Number(count):0;
-    const ref=i=>`${registers}[${instruction}[3][${i}]]`;
-    const args=Array.from({length:Number(arity)},(_,i)=>ref(offset+2+i));
-    const call=ref(offset+1)+'('+args.join(',')+')';
-    const list=Array.from({length:Number(count)},(_,i)=>ref(mode==='tail'?i+1:Number(arity)+2+i));
-    action=mode==='tail'?'return '+[...list,call].join(','):list.join(',')+'='+call;
+    const [mode,count,...arities]=kind.split(':');
+    if(mode==='tail'){
+     const prefix=Array.from({length:Number(count)},next);
+     action='return '+[...prefix,renderCall(arities)].join(',');
+    }else{
+     const call=renderCall(arities);
+     const targets=Array.from({length:Number(count)},next);
+     action=targets.join(',')+'='+call;
+    }
    }
-   else if(/^call\d+$/.test(kind))action=`${registers}[${instruction}[2]]=${registers}[${instruction}[3][1]](`+Array.from({length:Number(kind.slice(4))},(_,i)=>`${registers}[${instruction}[3][${i+2}]]`).join(',')+')';
+   else if(kind.startsWith('call:'))action=`${registers}[${instruction}[2]]=`+renderCall(kind.split(':').slice(1));
    else if(kind==='move')action=`${registers}[${instruction}[2]]=${registers}[${instruction}[3]]`;
    else if(kind==='jump')action=`${pc}=${instruction}[3]`;
    else if(kind==='falsejump')action=`if not ${registers}[${instruction}[3]] then ${pc}=${instruction}[4] end`;
