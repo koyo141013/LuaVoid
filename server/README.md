@@ -1,5 +1,7 @@
 # AntiLuaVoid 계정 / LootLabs 24시간 키 서버
 
+**무료 배포는 [Cloudflare + D1 + Firebase Auth 안내](../cloudflare/README.md)를 사용하세요.** 이 문서의 Node/SQLite 서버와 Render 설정은 선택 가능한 기존 대안입니다. 무료 구성의 프런트엔드는 이메일 로그인을 사용하며, 이 기존 서버를 사용할 때는 `access-config.js`의 `loginMode`를 `username`으로 바꿔야 합니다.
+
 GitHub Pages는 정적 화면만 제공합니다. 이 Node 24 서버를 HTTPS 서버와 영구 디스크에 배포해야 실제 회원가입, 로그인 및 키 발급이 작동합니다. GitHub Actions를 상시 서버로 사용하지 마세요. 현재 `access-config.js`의 API 주소가 비어 있으므로 공개 화면은 준비 중 상태이며, 키 검증을 통과하지 못하면 도구를 열지 않습니다.
 
 ## 실행과 배포

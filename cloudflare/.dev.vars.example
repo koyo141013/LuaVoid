@@ -1,0 +1,4 @@
+# Local development only. Do not commit a real .dev.vars file.
+FIREBASE_API_KEY=
+LOOTLABS_LINK=
+LOOTLABS_POSTBACK_SECRET=

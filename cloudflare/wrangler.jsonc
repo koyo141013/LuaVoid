@@ -1,0 +1,20 @@
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "antiluavoid-access",
+  "main": "worker.mjs",
+  "compatibility_date": "2026-12-12",
+  "workers_dev": true,
+  "observability": { "enabled": false },
+  "vars": {
+    "SITE_ORIGIN": "https://koyo141013.github.io",
+    "FIREBASE_API_KEY": "",
+    "LOOTLABS_LINK": ""
+  },
+  "d1_databases": [{
+    "binding": "DB",
+    "database_name": "antiluavoid-access",
+    "database_id": "00000000-0000-0000-0000-000000000000",
+    "migrations_dir": "migrations"
+  }],
+  "triggers": { "crons": ["17 3 * * *"] }
+}

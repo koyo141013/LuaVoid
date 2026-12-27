@@ -1,0 +1,9 @@
+{
+  "auth": {
+    "providers": {
+      "emailPassword": true,
+      "anonymous": false,
+      "googleSignIn": false
+    }
+  }
+}

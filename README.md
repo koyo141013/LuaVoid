@@ -1,8 +1,10 @@
-# AntiLuaVoid v0.6.0
+# AntiLuaVoid v0.6.1
 
 [공개 사이트](https://koyo141013.github.io/LuaVoid/) · [GitHub 저장소](https://github.com/koyo141013/LuaVoid)
 
-사이트에 접속하면 먼저 아이디·비밀번호·로그인 키 입력, 계정 만들기 및 로그인 키 얻기가 표시됩니다. 로그인 서버를 연결해야 도구를 열 수 있습니다. 현재 서버 주소와 LootLabs 광고 링크가 없어 연결 준비 중으로 표시됩니다. 서버 구현과 Docker 배포 준비는 [server/README.md](server/README.md)에 있습니다. GitHub Pages는 로그인 서버를 실행할 수 없으므로 HTTPS 서버와 영구 DB 디스크를 별도로 준비해야 합니다.
+사이트에 접속하면 먼저 이메일·비밀번호·로그인 키 입력, 계정 만들기 및 로그인 키 얻기가 표시됩니다. 로그인 서버를 연결해야 도구를 열 수 있습니다. **무료 배포 경로는 [cloudflare/README.md](cloudflare/README.md)**입니다. Cloudflare Workers + D1에 계정 연결·세션·24시간 키를 보관하고, Firebase Authentication(Spark)에 이메일/비밀번호 검증을 맡깁니다. 기존 GitHub 사이트 주소는 유지합니다. Cloudflare 계정과 Firebase 연결이 아직 없어 실제 원격 배포와 계정 생성은 준비 중입니다.
+
+기존 Node/SQLite 및 Render 유료 대안은 [server/README.md](server/README.md)에 남아 있습니다. 무료 구성에서는 유료 서버나 결제 계정을 생성하지 않습니다. Workers 무료 CPU 한도 때문에 비밀번호 해싱을 직접 실행하지 않으며 비밀번호·Firebase 토큰을 D1에 저장하지 않습니다. 이메일과 비밀번호는 Workers를 거쳐 Firebase 공식 인증 API로 HTTPS 전송됩니다. Lua 원본 코드는 이 요청에 포함하지 않습니다.
 
 LootLabs 광고 링크의 목적지는 `https://koyo141013.github.io/LuaVoid/?key=return`입니다. 광고 완료 후 서버 Postback을 확인하고 계정 전용 랜덤 키를 한 번 표시합니다. 키는 완료 시점부터 24시간 유효하며 만료 시 도구를 잠급니다. 외부 서버 배포와 실제 광고 완료 검증은 아직 하지 않았습니다. 서버 검증 테스트는 합성 Postback을 사용합니다.
 

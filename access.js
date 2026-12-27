@@ -2,6 +2,9 @@
 (() => {
  const byId=id=>document.getElementById(id), cfg=window.AntiLuaVoidAccessConfig || {};
  const base=(cfg.apiBase||'').replace(/\/$/,'');
+ if(cfg.loginMode==='email'){
+  const username=byId('username');username.type='email';username.removeAttribute('pattern');username.minLength=3;username.maxLength=254;username.placeholder='you@example.com';byId('username-label').textContent='로그인 이메일';
+ }
  let session='',key='',flow='',expires=0,deadline=0,mode='login',loaded=false,expiryTimer;
  try{session=sessionStorage.getItem('alv-session')||'';key=sessionStorage.getItem('alv-key')||'';flow=sessionStorage.getItem('alv-flow')||'';}catch{}
  function persist(){try{for(const [name,value] of Object.entries({session,key,flow}))value?sessionStorage.setItem('alv-'+name,value):sessionStorage.removeItem('alv-'+name);}catch{}}
@@ -35,7 +38,7 @@
   const result=await api('/api/access',{key});expires=result.expires;
   deadline=performance.now()+Math.max(0,result.expires-result.serverTime);
   if(!loaded){
-   for(const file of ['app.js'])await new Promise((resolve,reject)=>{const script=document.createElement('script');script.src=file+'?v=0.6.0';script.onload=resolve;script.onerror=()=>reject(new Error('난독화 도구를 불러오지 못했습니다.'));document.body.append(script);});
+   for(const file of ['app.js'])await new Promise((resolve,reject)=>{const script=document.createElement('script');script.src=file+'?v=0.6.1';script.onload=resolve;script.onerror=()=>reject(new Error('난독화 도구를 불러오지 못했습니다.'));document.body.append(script);});
    loaded=true;
   }
   byId('access-gate').hidden=true;byId('studio').hidden=false;byId('account-bar').hidden=false;
