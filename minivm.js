@@ -20,7 +20,7 @@
    if(outerCall)return !source.slice(end,outerCall.range[1]-1).trim();
    return source.slice(end).trimStart()[0]!==')';
   }
-  const layout=[1,2,3,4];for(let i=3;i>0;i--){const j=random()%(i+1);[layout[i],layout[j]]=[layout[j],layout[i]];}if(layout.every((v,i)=>v===i+1))layout.push(layout.shift());
+  const layout=[1,2,3,4,5];for(let i=4;i>0;i--){const j=random()%(i+1);[layout[i],layout[j]]=[layout[j],layout[i]];}if(layout.every((v,i)=>v===i+1))layout.push(layout.shift());
   function opcode(op){if(!opcodes.has(op)){let n;do{n=1000+random()%900000;}while(keys.has(n));keys.add(n);opcodes.set(op,n);kinds.set(n,op);}return opcodes.get(op);}
   function compile(fn){
    if(fn.parameters.some(p=>p.type!=='Identifier')||!fn.body.length||fn.body.length>128)return null;
@@ -169,18 +169,33 @@
    const opcodeKey=1+random()%1000002,stride=1+random()%4096;
    const registers=new Map(),addresses=new Set();for(let i=1;i<=reg;i++){let address;do{address=1000+random()%999000;}while(addresses.has(address));addresses.add(address);registers.set(i,address);}
    function mapped(id){if(!registers.has(Number(id)))throw new Error('VM 레지스터 주소가 유효하지 않습니다.');return registers.get(Number(id));}
-   function encode(row,position){const values=row.slice(),kind=kinds.get(row[0]);let roles=[];
+   // Keep the entry at slot 1 and shuffle the remaining instructions.
+   const slots=code.map((_,i)=>i+1);
+   for(let i=slots.length-1;i>1;i--){
+    const j=1+random()%i;
+    [slots[i],slots[j]]=[slots[j],slots[i]];
+   }
+   const rows=new Array(code.length);
+   function encode(row,index){
+    const slot=slots[index];
+    const offset=slot*stride;
+    const nextSlot=slots[index+1]||0;const values=row.slice(),kind=kinds.get(row[0]);let roles=[];
     if(kind==='const')roles=[1];else if(kind==='return')roles=[2];else if(kind==='jump')roles=[];else if(kind==='falsejump'||kind==='truejump')roles=[2];
     else if(['neg','not','length','move'].includes(kind))roles=[1,2];
     else if(/^ret\d+$/.test(kind)||kind.startsWith('table:')||kind.startsWith('call:')||kind.startsWith('multi:')||kind.startsWith('tail:')){
      if(kind.startsWith('table:')||kind.startsWith('call'))roles=[1];
-     const list=String(values[2]).slice(1,-1);values[2]='{'+(list?list.split(',').map(id=>mapped(id)+(position+1)*stride).join(','):'')+'}';
+     const list=String(values[2]).slice(1,-1);values[2]='{'+(list?list.split(',').map(id=>mapped(id)+offset).join(','):'')+'}';
     }else roles=[1,2,3];
-    for(const field of roles)values[field]=mapped(values[field])+(position+1)*stride;
-    values[0]=(values[0]+opcodeKey+(position+1)*stride)%1000003;
-    const fields=Array(4).fill('0');values.forEach((value,i)=>{fields[layout[i]-1]=value;});return '{'+fields.join(',')+'}';
+    for(const field of roles)values[field]=mapped(values[field])+offset;
+    values[0]=(values[0]+opcodeKey+offset)%1000003;
+    if(kind==='jump')values[2]=slots[row[2]-1]+offset;
+    if(kind==='falsejump'||kind==='truejump')values[3]=slots[row[3]-1]+offset;
+    // The low ten bits store the next slot (at most 512 slots).
+    values[4]=(1+random()%8192)*1024+nextSlot;
+    const fields=Array(5).fill('0');values.forEach((value,i)=>{fields[layout[i]-1]=value;});return '{'+fields.join(',')+'}';
    }
-   return {start,end,text:comments+'return '+helper+'({'+code.map(encode).join(',')+'},{'+params.map((param,i)=>'['+mapped(i+1)+']='+param).join(',')+'},'+opcodeKey+','+stride+')\n'};
+   code.forEach((row,index)=>{rows[slots[index]-1]=encode(row,index);});
+   return {start,end,text:comments+'return '+helper+'({'+rows.join(',')+'},{'+params.map((param,i)=>'['+mapped(i+1)+']='+param).join(',')+'},'+opcodeKey+','+stride+')\n'};
   }
   const edits=[];
   function visit(n){if(!n||typeof n!=='object')return;if(Array.isArray(n)){n.forEach(visit);return;}
@@ -189,7 +204,7 @@
   }visit(ast);
   options.onVmStats?.({total:totalFunctions,applied:edits.length});
   if(!edits.length)return source;
-  const instructions=name(),registers=name(),pc=name(),instruction=name(),op=name(),opcodeKey=name(),stride=name();
+  const instructions=name(),registers=name(),pc=name(),offset=name(),instruction=name(),op=name(),opcodeKey=name(),stride=name();
   const branches=Array.from(opcodes,([kind,key])=>{
    let index=0;
    const next=()=>`${registers}[${instruction}[3][${++index}]]`;
@@ -226,17 +241,17 @@
    }
    else if(kind.startsWith('call:'))action=`${registers}[${instruction}[2]]=`+renderCall(kind.split(':').slice(1));
    else if(kind==='move')action=`${registers}[${instruction}[2]]=${registers}[${instruction}[3]]`;
-   else if(kind==='jump')action=`${pc}=${instruction}[3]`;
-   else if(kind==='falsejump')action=`if not ${registers}[${instruction}[3]] then ${pc}=${instruction}[4] end`;
-   else if(kind==='truejump')action=`if ${registers}[${instruction}[3]] then ${pc}=${instruction}[4] end`;
+   else if(kind==='jump')action=`${pc}=${instruction}[3]-${offset}`;
+   else if(kind==='falsejump')action=`if not ${registers}[${instruction}[3]] then ${pc}=${instruction}[4]-${offset} end`;
+   else if(kind==='truejump')action=`if ${registers}[${instruction}[3]] then ${pc}=${instruction}[4]-${offset} end`;
    else action=`${registers}[${instruction}[2]]=${registers}[${instruction}[3]]${kind}${registers}[${instruction}[4]]`;
    // Register references vary with instruction position, including call/return vectors.
-   action=action.replace(new RegExp(registers+'\\[('+instruction+'\\[[234]\\](?:\\[\\d+\\])?)\\]','g'),(_,address)=>registers+'[('+address+')-('+pc+'-1)*'+stride+']');
+   action=action.replace(new RegExp(registers+'\\[('+instruction+'\\[[234]\\](?:\\[\\d+\\])?)\\]','g'),(_,address)=>registers+'[('+address+')-'+offset+']');
    action=action.replace(new RegExp(instruction+'\\[([1-4])\\]','g'),(_,n)=>instruction+'['+layout[Number(n)-1]+']');
    return `${op}==${key} then ${action}\n`;
   });
   for(let i=branches.length-1;i>0;i--){const j=random()%(i+1);[branches[i],branches[j]]=[branches[j],branches[i]];}
-  const implementation=`function(${instructions},${registers},${opcodeKey},${stride}) local ${pc}=1;while ${pc}<=#${instructions} do local ${instruction}=${instructions}[${pc}];${pc}=${pc}+1;local ${op}=(${instruction}[${layout[0]}]-${opcodeKey}-(${pc}-1)*${stride})%1000003;${branches.map((b,i)=>(i?'elseif ':'if ')+b).join('')}end end end`;
+  const implementation=`function(${instructions},${registers},${opcodeKey},${stride}) local ${pc}=1;while ${pc}~=0 do local ${instruction}=${instructions}[${pc}];local ${offset}=${pc}*${stride};${pc}=${instruction}[${layout[4]}]%1024;local ${op}=(${instruction}[${layout[0]}]-${opcodeKey}-${offset})%1000003;${branches.map((b,i)=>(i?'elseif ':'if ')+b).join('')}end end end`;
   let header=`local ${helper}=${implementation}\n`;
   if(options.decoys){
    const bank=name(),usedIds=new Set(),rows=[],fakeIds=[];

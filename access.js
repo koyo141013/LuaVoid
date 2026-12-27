@@ -5,9 +5,11 @@
  if(cfg.loginMode==='email'){
   const username=byId('username');username.type='email';username.removeAttribute('pattern');username.minLength=3;username.maxLength=254;username.placeholder='you@example.com';byId('username-label').textContent='로그인 이메일';
  }
- let session='',key='',flow='',expires=0,deadline=0,mode='login',loaded=false,expiryTimer;
- try{session=sessionStorage.getItem('alv-session')||'';key=sessionStorage.getItem('alv-key')||'';flow=sessionStorage.getItem('alv-flow')||'';}catch{}
- function persist(){try{for(const [name,value] of Object.entries({session,key,flow}))value?sessionStorage.setItem('alv-'+name,value):sessionStorage.removeItem('alv-'+name);}catch{}}
+ let session='',key='',flow='',owner='',opened='',deadline=0,mode='login',loaded=false,expiryTimer;
+ try{session=sessionStorage.getItem('alv-session')||'';key=sessionStorage.getItem('alv-key')||'';flow=sessionStorage.getItem('alv-flow')||'';
+  owner=sessionStorage.getItem('alv-owner')||'';
+  opened=sessionStorage.getItem('alv-opened')||'';}catch{}
+ function persist(){try{for(const [name,value] of Object.entries({session,key,flow,owner,opened}))value?sessionStorage.setItem('alv-'+name,value):sessionStorage.removeItem('alv-'+name);}catch{}}
  const message=text=>{byId('access-message').textContent=text;};
  async function api(path,input={}){
   if(!base)throw new Error('로그인 서버 연결 준비 중입니다. 운영자가 서버 주소와 LootLabs 설정을 완료해야 합니다.');
@@ -15,51 +17,112 @@
   try{
    const response=await fetch(base+path,{method:'POST',headers:{'Content-Type':'application/json',...(session?{Authorization:'Bearer '+session}:{})},body:JSON.stringify(input),signal:controller.signal,credentials:'omit',cache:'no-store'});
    const result=await response.json();
-   if(!response.ok){if(response.status===401){session='';persist();}throw new Error(result.error||'요청에 실패했습니다.');}
+   if(!response.ok){if(response.status===401){session='';clearKey();}
+    if(response.status===403&&path==='/api/access')clearKey();
+    throw new Error(result.error||'요청에 실패했습니다.');}
    return result;
   }catch(e){if(e.name==='AbortError')throw new Error('서버 연결 시간이 초과되었습니다. 다시 시도하세요.');if(e instanceof TypeError)throw new Error('로그인 서버에 연결할 수 없습니다. 잠시 후 다시 시도하세요.');throw e;}finally{clearTimeout(timer);}
  }
+ function clearKey(){
+  clearInterval(expiryTimer);
+  key='';opened='';deadline=0;
+  byId('login-key').value='';
+  byId('issued-key').textContent='';
+  byId('key-panel').hidden=true;
+  byId('key-remaining').textContent='';
+  persist();
+ }
  function lock(text){
+  opened='';persist();
   clearInterval(expiryTimer);byId('studio').hidden=true;byId('account-bar').hidden=true;byId('access-gate').hidden=false;
   if(typeof invalidate==='function')invalidate();
   if(text)message(text);
  }
  function setMode(next){
-  mode=next;byId('access-title').textContent=mode==='register'?'계정 만들기':'로그인';byId('access-submit').textContent=mode==='register'?'계정 만들기':'로그인';
+  byId('key-panel').hidden=true;
+  mode=next;
+  if(key)byId('username').oninput();
+  byId('access-title').textContent=mode==='register'?'계정 만들기':'로그인';byId('access-submit').textContent=mode==='register'?'계정 만들기':'로그인';
   byId('login-key-label').hidden=mode==='register';byId('password').autocomplete=mode==='register'?'new-password':'current-password';
   byId('register-toggle').textContent=mode==='register'?'로그인으로 돌아가기':'계정 만들기';message('');
  }
  async function authenticate(){
-  if(session)return;
+  const email=byId('username').value.trim().toLowerCase();
+  if(session&&(!email||email===owner))return;
+  if(email!==owner){
+   session='';owner='';flow='';
+   clearKey();
+  }
   const result=await api('/api/'+(mode==='register'?'register':'login'),{username:byId('username').value,password:byId('password').value});
-  session=result.token;byId('password').value='';persist();
+  session=result.token;owner=result.username;byId('password').value='';persist();
+ }
+ function trackExpiry(result){
+  deadline=performance.now()+Math.max(0,result.expires-result.serverTime);
+  const tick=()=>{
+   const remaining=Math.max(0,deadline-performance.now());
+   if(!remaining){
+    clearKey();
+    lock('24시간 키가 만료되었습니다. 새 키를 받아 주세요.');
+    return;
+   }
+   const seconds=Math.ceil(remaining/1000);
+   const time='남은 시간 '+Math.floor(seconds/3600)+'시간 '+Math.floor(seconds%3600/60)+'분 '+seconds%60+'초';
+   byId('key-remaining').textContent=time;
+   byId('access-remaining').textContent=owner+' · '+time;
+  };
+  clearInterval(expiryTimer);
+  expiryTimer=setInterval(tick,1000);
+  tick();
+ }
+ function showKey(result){
+  owner=result.username||owner;
+  byId('username').value=owner;
+  byId('login-key').value=key;
+  byId('issued-key').textContent=key;
+  byId('key-panel').hidden=false;
+  byId('loot-link').hidden=true;
+  byId('check-key').hidden=true;
+  byId('issued-key').hidden=false;
+  byId('copy-key').hidden=false;
+  persist();
+  trackExpiry(result);
  }
  async function unlock(){
-  const result=await api('/api/access',{key});expires=result.expires;
-  deadline=performance.now()+Math.max(0,result.expires-result.serverTime);
+  const result=await api('/api/access',{key});
+  showKey(result);
+  if(!key)return;
   if(!loaded){
-   for(const file of ['app.js'])await new Promise((resolve,reject)=>{const script=document.createElement('script');script.src=file+'?v=0.6.1';script.onload=resolve;script.onerror=()=>reject(new Error('난독화 도구를 불러오지 못했습니다.'));document.body.append(script);});
+   for(const file of ['app.js'])await new Promise((resolve,reject)=>{const script=document.createElement('script');script.src=file+'?v=0.6.3';script.onload=resolve;script.onerror=()=>reject(new Error('난독화 도구를 불러오지 못했습니다.'));document.body.append(script);});
    loaded=true;
   }
   byId('access-gate').hidden=true;byId('studio').hidden=false;byId('account-bar').hidden=false;
-  const tick=()=>{const remaining=Math.max(0,deadline-performance.now());if(!remaining){key='';persist();lock('24시간 키가 만료되었습니다. 새 키를 받아 주세요.');return;}const seconds=Math.floor(remaining/1000);byId('access-remaining').textContent=result.username+' · 남은 시간 '+Math.floor(seconds/3600)+'시간 '+Math.floor(seconds%3600/60)+'분';};
-  clearInterval(expiryTimer);expiryTimer=setInterval(tick,1000);tick();persist();
+  opened='yes';persist();
  }
+ byId('username').oninput=()=>{
+  const changed=mode==='register'||byId('username').value.trim().toLowerCase()!==owner;
+  if(!key)return;
+  byId('key-panel').hidden=changed;
+  byId('login-key').value=changed?'':key;
+ };
  byId('register-toggle').onclick=()=>setMode(mode==='login'?'register':'login');
  byId('access-form').onsubmit=async event=>{
   event.preventDefault();byId('access-submit').disabled=true;
   try{
    // Explicit form submission authenticates the credentials entered on this screen.
+   const entered=byId('login-key').value.trim();
    session='';persist();await authenticate();
    if(mode==='register'){setMode('login');message('계정을 만들었습니다. 로그인 키 얻기를 눌러 24시간 키를 받아 주세요.');return;}
-   key=byId('login-key').value.trim()||key;await unlock();
+   key=entered||key;await unlock();
   }catch(e){message(e.message);}finally{byId('access-submit').disabled=false;}
  };
  byId('get-key').onclick=async()=>{
   byId('get-key').disabled=true;
   try{
    if(mode==='register')throw new Error('계정을 먼저 만든 뒤 로그인 키 얻기를 눌러 주세요.');
-   await authenticate();const result=await api('/api/keys/start');flow=result.flow;persist();
+   await authenticate();
+   if(key){showKey(await api('/api/access',{key}));return;}
+   byId('check-key').hidden=false;
+   const result=await api('/api/keys/start');flow=result.flow;persist();
    const link=byId('loot-link');link.href=result.url;link.hidden=false;byId('key-panel').hidden=false;byId('issued-key').hidden=true;byId('copy-key').hidden=true;
    message('LootLabs로 이동합니다. 광고를 완료하면 키 발급 화면으로 돌아옵니다.');
    location.href=result.url;
@@ -71,21 +134,30 @@
    if(!flow)throw new Error('로그인 키 얻기부터 시작하세요.');
    const result=await api('/api/keys/claim',{flow});
    if(result.pending){message('광고 완료 확인을 기다리고 있습니다. 광고를 마친 뒤 다시 눌러 주세요.');return;}
-   key=result.key;flow='';persist();byId('login-key').value=key;byId('key-panel').hidden=false;byId('loot-link').hidden=true;byId('issued-key').hidden=false;byId('issued-key').textContent=key;byId('copy-key').hidden=false;
+   key=result.key;flow='';opened='';
+   showKey(result);
    message('24시간 키가 발급되었습니다. 키를 복사해 보관하고 도구 열기를 눌러 주세요.');
   }catch(e){message(e.message);}finally{byId('check-key').disabled=false;}
  }
  byId('check-key').onclick=claim;
  byId('copy-key').onclick=async()=>{try{await navigator.clipboard.writeText(key);message('로그인 키를 복사했습니다.');}catch{message('키를 직접 선택해서 복사해 주세요.');}};
  byId('open-studio').onclick=async()=>{try{await unlock();}catch(e){message(e.message);}};
- byId('logout').onclick=async()=>{try{if(session)await api('/api/logout');}catch{}session='';key='';flow='';persist();byId('login-key').value='';byId('issued-key').textContent='';byId('key-panel').hidden=true;lock('로그아웃했습니다.');};
+ byId('logout').onclick=async()=>{
+  try{if(session)await api('/api/logout');}catch{}
+  session='';owner='';flow='';clearKey();
+  lock('로그아웃했습니다.');
+ };
  window.AntiLuaVoidAccess=Object.freeze({assert:async()=>{
-  try{const result=await api('/api/access',{key});deadline=performance.now()+Math.max(0,result.expires-result.serverTime);return true;}
+  try{const result=await api('/api/access',{key});trackExpiry(result);return !!key;}
   catch(e){lock(e.message);return false;}
  }});
- if(new URLSearchParams(location.search).get('key')==='return'){
+ if(session&&owner)byId('username').value=owner;
+ if(session&&key&&!flow){
+  const restore=opened?unlock():api('/api/access',{key}).then(showKey);
+  return restore.catch(e=>lock(e.message));
+ }else if(new URLSearchParams(location.search).get('key')==='return'){
   byId('key-panel').hidden=false;byId('loot-link').hidden=true;
-  if(session&&flow)claim();else message('광고를 시작한 브라우저 탭에서 돌아오거나 다시 로그인해 주세요.');
- }else if(session&&key)unlock().catch(e=>lock(e.message));
+  if(session&&flow)return claim();else message('광고를 시작한 브라우저 탭에서 돌아오거나 다시 로그인해 주세요.');
+ }
  else if(!base)message('로그인 서버와 LootLabs 연결 준비 중입니다.');
 })();
