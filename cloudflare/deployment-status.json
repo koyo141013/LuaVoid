@@ -1,6 +1,6 @@
 {
   "workerUploaded": true,
-  "httpsHealthVerified": false,
+  "httpsHealthVerified": true,
   "migrationApplied": true,
   "firebaseConfigured": false,
   "workerUrl": "https://antiluavoid-access.antiluavoid-free-access.workers.dev",
