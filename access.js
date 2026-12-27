@@ -139,7 +139,7 @@
   showKey(result);
   if(!key)return;
   if(!loaded){
-   for(const file of ['app.js'])await new Promise((resolve,reject)=>{const script=document.createElement('script');script.src=file+'?v=0.7.1';script.onload=resolve;script.onerror=()=>reject(new Error('난독화 도구를 불러오지 못했습니다.'));document.body.append(script);});
+   for(const file of ['app.js'])await new Promise((resolve,reject)=>{const script=document.createElement('script');script.src=file+'?v=0.7.2';script.onload=resolve;script.onerror=()=>reject(new Error('난독화 도구를 불러오지 못했습니다.'));document.body.append(script);});
    loaded=true;
   }
   byId('access-gate').hidden=true;byId('studio').hidden=false;byId('account-bar').hidden=false;

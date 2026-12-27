@@ -2,7 +2,7 @@
  'use strict';
  const parser=typeof module!=='undefined'&&module.exports?require('./vendor/luaparse.js'):root.luaparse;
  function transform(source,options={}){
-  let ast;try{ast=parser.parse(source,{ranges:true,comments:true,luaVersion:'5.1'});}catch(e){throw new Error('계산 함수 VM은 Lua 5.1 호환 구문만 지원합니다. '+e.message);}
+  let ast;try{ast=parser.parse(source,{ranges:true,comments:true,scope:true,luaVersion:'5.1'});}catch(e){throw new Error('계산 함수 VM은 Lua 5.1 호환 구문만 지원합니다. '+e.message);}
   const used=new Set();
   function collect(node){
    if(!node||typeof node!=='object')return;
@@ -154,7 +154,12 @@
      // Resolve every target before evaluating the right hand side.
      const targets=s.variables.map(target=>{
       if(target.type==='Identifier'){
-       if(!declaring&&!scope.has(target.name))throw 0;
+       if(!declaring&&!scope.has(target.name)){
+        // Only capture lexical bindings, never introduce a global assignment.
+        if(!target.isLocal)throw 0;
+        const parameter=name();
+        return {setter:'function('+parameter+') '+target.name+'='+parameter+' end'};
+       }
        return {slot:declaring?++reg:scope.get(target.name)};
       }
       if(declaring||!(target.type==='IndexExpression'||target.indexer==='.'))throw 0;
@@ -186,6 +191,7 @@
      const stores=targets.map((target,i)=>{
       let value=values[i];
       if(value===undefined){value=++reg;emit('const',value,'nil');}
+      if(target.setter)return ['write',value,target.setter];
       return target.slot?['move',target.slot,value]:['setindex',target.table,target.key,value];
      });
      if(!declaring)stores.reverse();
@@ -209,7 +215,13 @@
     else if(s.type==='RepeatStatement'){const start=code.length+1,localScope=new Map(scope),inner=[];block(s.body,localScope,inner);emit('falsejump',0,expr(s.condition,localScope),start);for(const jump of inner)jump[2]=code.length+1;}
     else if(s.type==='ForGenericStatement')genericLoop(s,scope);
     else if(s.type==='ForNumericStatement'){
-     literalNumber(s.start);literalNumber(s.end);const stepValue=s.step?literalNumber(s.step):1;if(stepValue===0)throw 0;
+     // Length bounds are evaluated once, even when the loop changes the table.
+     for(const bound of [s.start,s.end]){
+      if(bound.type==='UnaryExpression'&&bound.operator==='#')continue;
+      literalNumber(bound);
+     }
+     const stepValue=s.step?literalNumber(s.step):1;
+     if(stepValue===0)throw 0;
      const initial=expr(s.start,scope),limit=expr(s.end,scope),step=s.step?expr(s.step,scope):++reg;if(!s.step)emit('const',step,'1');
      const counter=++reg,visible=++reg;emit('move',counter,initial);const start=code.length+1,test=++reg;emit(stepValue>0?'<=':'>=',test,counter,limit);const exit=emit('falsejump',0,test,0),inner=[],loopScope=new Map(scope);loopScope.set(s.variable.name,visible);emit('move',visible,counter);block(s.body,loopScope,inner);emit('+',counter,counter,step);emit('jump',0,start);exit[3]=code.length+1;for(const jump of inner)jump[2]=code.length+1;
     }
@@ -238,7 +250,7 @@
     const slot=slots[index];
     const offset=slot*stride;
     const nextSlot=slots[index+1]||0;const values=row.slice(),kind=kinds.get(row[0]);let roles=[];
-    if(kind==='const'||kind==='read')roles=[1];else if(kind==='return')roles=[2];else if(kind==='jump')roles=[];else if(kind==='falsejump'||kind==='truejump')roles=[2];
+    if(kind==='const'||kind==='read'||kind==='write')roles=[1];else if(kind==='return')roles=[2];else if(kind==='jump')roles=[];else if(kind==='falsejump'||kind==='truejump')roles=[2];
     else if(['neg','not','length','move'].includes(kind))roles=[1,2];
     else if(/^ret\d+$/.test(kind)||kind.startsWith('table:')||kind.startsWith('call:')||kind.startsWith('multi:')||kind.startsWith('tail:')){
      if(kind.startsWith('table:')||kind.startsWith('call'))roles=[1];
@@ -274,6 +286,7 @@
    }
    let action;if(kind==='const')action=`${registers}[${instruction}[2]]=${instruction}[3]`;
    else if(kind==='read')action=`${registers}[${instruction}[2]]=${instruction}[3]()`;
+   else if(kind==='write')action=`${instruction}[3](${registers}[${instruction}[2]])`;
    else if(kind==='return')action=`return ${registers}[${instruction}[3]]`;
    else if(/^ret\d+$/.test(kind))action='return '+Array.from({length:Number(kind.slice(3))},(_,i)=>`${registers}[${instruction}[3][${i+1}]]`).join(',');
    else if(kind==='neg')action=`${registers}[${instruction}[2]]=-${registers}[${instruction}[3]]`;

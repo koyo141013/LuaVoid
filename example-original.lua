@@ -1,12 +1,25 @@
--- Quest reward calculator
-local function rewardFor(quest)
-    local total = 0
-    for stage = 1, 4 do
-        total = total + quest.base
+-- Sell spare inventory items and keep equipped gear
+local coins = 50
+local bag = {
+    { name = "Moonstone", count = 3, price = 12 },
+    { name = "Iron Sword", count = 1, price = 80, equipped = true },
+    { name = "Herb", count = 5, price = 4 }
+}
+
+local function sellSpares(items)
+    local sold, earned = 0, 0
+    for i = #items, 1, -1 do
+        local item = items[i]
+        if not item.equipped then
+            sold = sold + item.count
+            earned = earned + item.count * item.price
+            table.remove(items, i)
+        end
     end
-    local reward = { coins = total + quest.bonus, rank = quest.rank }
-    return reward.coins, reward.rank
+    coins = coins + earned
+    return sold, earned
 end
 
-local coins, rank = rewardFor({ base = 15, bonus = 10, rank = "Silver" })
-print("Quest reward:", coins, rank)
+local sold, earned = sellSpares(bag)
+print("Sold:", sold, "Earned:", earned, "Balance:", coins)
+print("Kept:", bag[1].name)
