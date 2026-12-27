@@ -4,6 +4,18 @@ GitHub Pages는 정적 화면만 제공합니다. 이 Node 24 서버를 HTTPS �
 
 ## 실행과 배포
 
+### Render 배포 설정 준비
+
+저장소 루트 `render.yaml`은 Node 24, Singapore, 단일 Starter 웹 서버와 1 GB 영구 디스크를 선언합니다. 이는 **유료 구성**이며 적용 전에 비용을 확인해야 합니다. 실제 Render 계정 연결과 리소스 생성은 아직 하지 않았습니다. 공식 안내 기준 Starter 월 $7 + 디스크 1 GB 월 $0.25로 기본 약 $7.25이며 세금과 초과 사용량은 별도입니다. 무료 Render 웹 서비스의 로컬 파일은 재시작 시 사라지므로 현재 SQLite 계정 서버를 무료 인스턴스에 배포하면 안 됩니다.
+
+[배포 설정 검토](https://render.com/deploy?repo=https://github.com/koyo141013/LuaVoid)에서 설정을 검토할 수 있습니다. 이 링크를 여는 것만으로 비용 발생 리소스를 승인하지 마세요. 배포 후 Render의 실제 HTTPS 주소를 `access-config.js`에 연결합니다. 광고 링크가 아직 없어도 계정 서버를 먼저 배포할 수 있으며, `/health`는 `lootlabsConfigured: false`로 응답하고 키 발급은 준비 중으로 거부합니다. Postback 비밀값은 Render가 자동 생성하며 공개 저장소에 저장하지 않습니다. 광고 설정 시 Render 환경변수 화면에서 확인하여 LootLabs에 직접 입력하세요.
+
+Vercel Hobby는 개인·비상업 용도용이므로 LootLabs 광고 수익을 붙이는 서비스의 운영 배포 대상으로 사용하지 않습니다. Vercel Functions에 로컬 SQLite를 배치하는 방식도 영구 계정 저장을 보장하지 않습니다.
+
+공식 자료: [Render 영구 디스크](https://render.com/docs/disks), [Render 무료 서비스 제한](https://render.com/docs/free), [Render 웹 서버 가격](https://render.com/hosting/web-apps), [Vercel 이용 조건](https://vercel.com/legal/terms).
+
+### 서버 실행
+
 1. Node 24 설치 후 이 `server` 디렉터리에서 `.env.example`을 `.env`로 복사합니다.
 2. 로컬 테스트는 `DATABASE_PATH=access.sqlite`, `SITE_ORIGIN=http://localhost:8080`으로 설정합니다. 외부 배포는 `SITE_ORIGIN=https://koyo141013.github.io`로 유지합니다(경로 제외).
 3. `npm test`, `npm start`를 실행합니다. 외부 배포는 Dockerfile을 사용해도 됩니다. `/data`를 **영구 볼륨**에 연결하고 SQLite 파일 백업을 설정하세요. 단일 인스턴스로 실행해야 합니다. 임시 파일시스템에 배포하면 재배포 시 계정과 키가 사라집니다.

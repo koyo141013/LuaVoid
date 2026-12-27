@@ -1,0 +1,29 @@
+# REVIEW BEFORE APPLYING: Starter compute and the persistent disk are paid.
+# Do not replace the disk with ephemeral storage: that would lose accounts.
+services:
+  - type: web
+    name: antiluavoid-access
+    runtime: node
+    rootDir: server
+    region: singapore
+    plan: starter
+    numInstances: 1
+    autoDeployTrigger: "off"
+    buildCommand: node --version
+    startCommand: node server.mjs
+    healthCheckPath: /health
+    disk:
+      name: antiluavoid-accounts
+      mountPath: /var/data
+      sizeGB: 1
+    envVars:
+      - key: NODE_VERSION
+        value: "24"
+      - key: SITE_ORIGIN
+        value: https://koyo141013.github.io
+      - key: DATABASE_PATH
+        value: /var/data/access.sqlite
+      - key: LOOTLABS_LINK
+        value: ""
+      - key: LOOTLABS_POSTBACK_SECRET
+        generateValue: true
