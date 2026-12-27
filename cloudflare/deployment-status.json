@@ -2,9 +2,9 @@
   "workerUploaded": true,
   "httpsHealthVerified": true,
   "migrationApplied": true,
-  "firebaseConfigured": false,
+  "firebaseConfigured": true,
   "workerUrl": "https://antiluavoid-access.antiluavoid-free-access.workers.dev",
   "lootlabsConfigured": false,
-  "workerVersion": "8bec6170-4da6-41bb-b2c2-5911e93a739a",
+  "workerVersion": "e065e195-e911-468f-9e66-248d7ad8cb81",
   "databaseId": "4b2b3fc2-b064-4f06-9374-fd31cc57578d"
 }

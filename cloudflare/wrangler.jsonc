@@ -5,17 +5,25 @@
   "main": "worker.mjs",
   "compatibility_date": "2026-12-12",
   "workers_dev": true,
-  "observability": { "enabled": false },
+  "observability": {
+    "enabled": false
+  },
   "vars": {
     "SITE_ORIGIN": "https://koyo141013.github.io",
-    "FIREBASE_API_KEY": "",
+    "FIREBASE_API_KEY": "AIzaSyBynz_GIUKwg94vx63mWKNhOjqXuJ2PZk4",
     "LOOTLABS_LINK": ""
   },
-  "d1_databases": [{
-    "binding": "DB",
-    "database_name": "antiluavoid-access",
-    "database_id": "4b2b3fc2-b064-4f06-9374-fd31cc57578d",
-    "migrations_dir": "migrations"
-  }],
-  "triggers": { "crons": ["17 3 * * *"] }
+  "d1_databases": [
+    {
+      "binding": "DB",
+      "database_name": "antiluavoid-access",
+      "database_id": "4b2b3fc2-b064-4f06-9374-fd31cc57578d",
+      "migrations_dir": "migrations"
+    }
+  ],
+  "triggers": {
+    "crons": [
+      "17 3 * * *"
+    ]
+  }
 }
