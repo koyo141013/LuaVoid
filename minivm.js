@@ -54,7 +54,13 @@
     return {slots,arities};
    }
    function expr(n,scope){
-    if(n.type==='Identifier'){if(!scope.has(n.name))throw 0;return scope.get(n.name);}
+    if(n.type==='Identifier'){
+     if(scope.has(n.name))return scope.get(n.name);
+     // Resolve free names at the point of use, including after a callback changes an upvalue.
+     const target=++reg;
+     emit('read',target,'function() return '+n.name+' end');
+     return target;
+    }
     if(['NumericLiteral','BooleanLiteral','NilLiteral','StringLiteral'].includes(n.type)){const d=++reg;emit('const',d,n.type==='NilLiteral'?'nil':n.raw||String(n.value));return d;}
     if(n.type==='UnaryExpression'&&['-','not','#'].includes(n.operator)){const a=expr(n.argument,scope),d=++reg;emit(n.operator==='-'?'neg':n.operator==='not'?'not':'length',d,a);return d;}
     if(n.type==='BinaryExpression'&&['+','-','*','/','%','^','<','<=','>','>=','==','~=','..'].includes(n.operator)){const a=expr(n.left,scope),b=expr(n.right,scope),d=++reg;emit(n.operator,d,a,b);return d;}
@@ -88,6 +94,41 @@
      return d;
     }
     throw 0;
+   }
+   function genericLoop(statement,scope){
+    const {iterators,variables}=statement;
+    if(variables.length>32)throw 0;
+    const factory=iterators[0];
+    const iterator=++reg,state=++reg,control=++reg;
+    if(iterators.length===1&&expands(factory)&&factory.base.type==='Identifier'&&
+       ['pairs','ipairs'].includes(factory.base.name)){
+     const {slots,arities}=prepareCall(factory,scope);
+     const vector=[...slots,iterator,state,control];
+     emit('multi:3:'+arities.join(':'),0,'{'+vector.join(',')+'}');
+    }else if(iterators.length===3){
+     // Evaluate the iterator triple just once, before introducing the loop variables.
+     [iterator,state,control].forEach((dest,i)=>emit('move',dest,expr(iterators[i],scope)));
+    }else throw 0;
+    const inner=new Map(scope);
+    const visible=variables.map(variable=>{
+     const slot=++reg;
+     inner.set(variable.name,slot);
+     return slot;
+    });
+    const nil=++reg,finished=++reg;
+    emit('const',nil,'nil');
+    const start=code.length+1;
+    const vector=[iterator,state,control,...visible];
+    emit('multi:'+visible.length+':2',0,'{'+vector.join(',')+'}');
+    // False is a valid control value. Assigning the visible variable must not change it.
+    emit('move',control,visible[0]);
+    emit('==',finished,control,nil);
+    const exit=emit('truejump',0,finished,0);
+    const breaks=[];
+    block(statement.body,inner,breaks);
+    emit('jump',0,start);
+    exit[3]=code.length+1;
+    for(const jump of breaks)jump[2]=code.length+1;
    }
    let statements=0;
    function literalNumber(n){if(n.type==='NumericLiteral'&&Number.isFinite(n.value)&&Math.abs(n.value)<=1000000)return n.value;if(n.type==='UnaryExpression'&&n.operator==='-'&&n.argument.type==='NumericLiteral')return -literalNumber(n.argument);throw 0;}
@@ -151,6 +192,7 @@
     else if(s.type==='IfStatement'){const exits=[];for(const clause of s.clauses){let branch;if(clause.condition)branch=emit('falsejump',0,expr(clause.condition,scope),0);block(clause.body,new Map(scope),breaks);exits.push(emit('jump',0,0));if(branch)branch[3]=code.length+1;}for(const exit of exits)exit[2]=code.length+1;}
     else if(s.type==='WhileStatement'){const start=code.length+1,exit=emit('falsejump',0,expr(s.condition,scope),0),inner=[];block(s.body,new Map(scope),inner);emit('jump',0,start);exit[3]=code.length+1;for(const jump of inner)jump[2]=code.length+1;}
     else if(s.type==='RepeatStatement'){const start=code.length+1,localScope=new Map(scope),inner=[];block(s.body,localScope,inner);emit('falsejump',0,expr(s.condition,localScope),start);for(const jump of inner)jump[2]=code.length+1;}
+    else if(s.type==='ForGenericStatement')genericLoop(s,scope);
     else if(s.type==='ForNumericStatement'){
      literalNumber(s.start);literalNumber(s.end);const stepValue=s.step?literalNumber(s.step):1;if(stepValue===0)throw 0;
      const initial=expr(s.start,scope),limit=expr(s.end,scope),step=s.step?expr(s.step,scope):++reg;if(!s.step)emit('const',step,'1');
@@ -161,7 +203,8 @@
    }}
    try{
     block(fn.body,env,null);
-    if(fn.body[fn.body.length-1].type!=='ReturnStatement'||code.length>512)return null;
+    if(fn.body.at(-1).type!=='ReturnStatement')emit('ret0',0,'{}');
+    if(code.length>512)return null;
    }catch{return null;}
    const params=[];if(parameterCount>fn.parameters.length)params.push('self');params.push(...fn.parameters.map(p=>p.name));
    const start=fn.body[0].range[0],end=fn.body[fn.body.length-1].range[1];
@@ -180,7 +223,7 @@
     const slot=slots[index];
     const offset=slot*stride;
     const nextSlot=slots[index+1]||0;const values=row.slice(),kind=kinds.get(row[0]);let roles=[];
-    if(kind==='const')roles=[1];else if(kind==='return')roles=[2];else if(kind==='jump')roles=[];else if(kind==='falsejump'||kind==='truejump')roles=[2];
+    if(kind==='const'||kind==='read')roles=[1];else if(kind==='return')roles=[2];else if(kind==='jump')roles=[];else if(kind==='falsejump'||kind==='truejump')roles=[2];
     else if(['neg','not','length','move'].includes(kind))roles=[1,2];
     else if(/^ret\d+$/.test(kind)||kind.startsWith('table:')||kind.startsWith('call:')||kind.startsWith('multi:')||kind.startsWith('tail:')){
      if(kind.startsWith('table:')||kind.startsWith('call'))roles=[1];
@@ -215,6 +258,7 @@
     return fn+'('+args.join(',')+')';
    }
    let action;if(kind==='const')action=`${registers}[${instruction}[2]]=${instruction}[3]`;
+   else if(kind==='read')action=`${registers}[${instruction}[2]]=${instruction}[3]()`;
    else if(kind==='return')action=`return ${registers}[${instruction}[3]]`;
    else if(/^ret\d+$/.test(kind))action='return '+Array.from({length:Number(kind.slice(3))},(_,i)=>`${registers}[${instruction}[3][${i+1}]]`).join(',');
    else if(kind==='neg')action=`${registers}[${instruction}[2]]=-${registers}[${instruction}[3]]`;
