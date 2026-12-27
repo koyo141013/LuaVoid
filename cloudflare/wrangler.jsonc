@@ -1,6 +1,7 @@
 {
   "$schema": "node_modules/wrangler/config-schema.json",
   "name": "antiluavoid-access",
+  "account_id": "6267e6d7bad559f9b83cf95a5778cd4b",
   "main": "worker.mjs",
   "compatibility_date": "2026-12-12",
   "workers_dev": true,
@@ -13,7 +14,7 @@
   "d1_databases": [{
     "binding": "DB",
     "database_name": "antiluavoid-access",
-    "database_id": "00000000-0000-0000-0000-000000000000",
+    "database_id": "4b2b3fc2-b064-4f06-9374-fd31cc57578d",
     "migrations_dir": "migrations"
   }],
   "triggers": { "crons": ["17 3 * * *"] }

@@ -21,7 +21,7 @@ try {
  $env:CLOUDFLARE_API_TOKEN=$credential.GetNetworkCredential().Password
  $env:WRANGLER_LOG_PATH=Join-Path (Get-Location) '.wrangler\token-cli.log'
  $env:WRANGLER_SEND_METRICS='false'
- $env:WRANGLER_LOG='error'
+ $env:WRANGLER_LOG='log'
  $env:WRANGLER_HIDE_BANNER='true'
  $env:ALV_CLOUDFLARE_CREDENTIAL_READY='1'
  & node '.\with-cloudflare-token.mjs'
@@ -34,3 +34,4 @@ try {
 }`;
 const child=spawnSync('powershell.exe',['-NoLogo','-NoProfile','-Command',script],{cwd,env:{...process.env,ALV_WRANGLER_ARGS:JSON.stringify(args)},stdio:'inherit',windowsHide:true});
 if(child.error){console.error('Cannot start the Cloudflare credential helper.');process.exit(1);}process.exit(child.status??1);
+
