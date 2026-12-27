@@ -12,34 +12,34 @@ $('source').addEventListener('input',()=>{invalidate();$('inputSize').textConten
 for(const id of [...basicOptions,...advancedOptions])$(id).addEventListener('change',()=>{invalidate();$('preset').value='custom';});
 $('preset').addEventListener('change',()=>{applyPreset($('preset').value);status('설정 적용 완료. 긴 코드 프리셋은 VM·흐름 분기화·토큰 압축 등을 끄고 처리 부담을 줄입니다.');});
 $('sample').onclick=()=>{
- $('source').value=`-- Sell spare inventory items and keep equipped gear
-local coins = 50
-local bag = {
-    { name = "Moonstone", count = 3, price = 12 },
-    { name = "Iron Sword", count = 1, price = 80, equipped = true },
-    { name = "Herb", count = 5, price = 4 }
-}
-
-local function sellSpares(items)
-    local sold, earned = 0, 0
-    for i = #items, 1, -1 do
-        local item = items[i]
-        if not item.equipped then
-            sold = sold + item.count
-            earned = earned + item.count * item.price
-            table.remove(items, i)
+ $('source').value=`-- Arena finals: drop the lowest round and rank the remaining score
+local function scoreRounds(player, ...)
+    local rounds = { ... }
+    local total, lowest = 0, rounds[1]
+    for i = 1, #rounds do
+        local points = rounds[i]
+        total = total + points
+        if points < lowest then
+            lowest = points
         end
     end
-    coins = coins + earned
-    return sold, earned
+    return player, total - lowest
 end
 
-local sold, earned = sellSpares(bag)
-print("Sold:", sold, "Earned:", earned, "Balance:", coins)
-print("Kept:", bag[1].name)
+local function medal(points)
+    if points >= 270 then
+        return "Gold"
+    elseif points >= 240 then
+        return "Silver"
+    end
+    return "Bronze"
+end
+
+local player, score = scoreRounds("Nova", 96, 72, 91, 88)
+print("Finalist:", player, "Score:", score, "Medal:", medal(score))
 `;
  $('source').dispatchEvent(new Event('input'));
- status('장착한 장비를 남기고 나머지 아이템을 판매하는 예제를 불러왔습니다.');
+ status('최저 점수를 제외하고 메달을 결정하는 아레나 결승 예제를 불러왔습니다.');
 };
 $('file').onchange=async e=>{const file=e.target.files[0];if(!file)return;const input=e.target;input.value='';if(file.size>5*1024*1024){status('5 MB 이하의 파일을 선택하세요.');return;}try{$('source').value=await file.text();$('source').dispatchEvent(new Event('input'));status(file.name+' 불러오기 완료'+(file.size>256*1024?' · 긴 코드 프리셋을 권장합니다.':''));}catch{status('파일을 읽지 못했습니다.');}};
 $('cancel').onclick=()=>{if(activeWorker){stopJob();status('작업을 취소했습니다. 입력 코드는 유지됩니다.');}};
@@ -51,7 +51,7 @@ $('run').onclick=async()=>{
  const options=Object.fromEntries([...basicOptions,...advancedOptions].map(id=>[id,$(id).checked]));
  const started=Date.now();let stage='작업 시작';
  const update=()=>status(stage+' · '+((Date.now()-started)/1000).toFixed(1)+'초 · 취소 가능');
- let worker;try{worker=new Worker('worker.js?v=0.7.2');}catch{status('백그라운드 작업을 시작하지 못했습니다. 공개 GitHub Pages 사이트에서 다시 열어 주세요.');return;}
+ let worker;try{worker=new Worker('worker.js?v=0.7.3');}catch{status('백그라운드 작업을 시작하지 못했습니다. 공개 GitHub Pages 사이트에서 다시 열어 주세요.');return;}
  activeWorker=worker;$('run').disabled=true;$('cancel').disabled=false;update();timer=setInterval(update,500);
  worker.onmessage=({data})=>{
   if(activeWorker!==worker)return;

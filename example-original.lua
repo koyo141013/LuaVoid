@@ -1,25 +1,25 @@
--- Sell spare inventory items and keep equipped gear
-local coins = 50
-local bag = {
-    { name = "Moonstone", count = 3, price = 12 },
-    { name = "Iron Sword", count = 1, price = 80, equipped = true },
-    { name = "Herb", count = 5, price = 4 }
-}
-
-local function sellSpares(items)
-    local sold, earned = 0, 0
-    for i = #items, 1, -1 do
-        local item = items[i]
-        if not item.equipped then
-            sold = sold + item.count
-            earned = earned + item.count * item.price
-            table.remove(items, i)
+-- Arena finals: drop the lowest round and rank the remaining score
+local function scoreRounds(player, ...)
+    local rounds = { ... }
+    local total, lowest = 0, rounds[1]
+    for i = 1, #rounds do
+        local points = rounds[i]
+        total = total + points
+        if points < lowest then
+            lowest = points
         end
     end
-    coins = coins + earned
-    return sold, earned
+    return player, total - lowest
 end
 
-local sold, earned = sellSpares(bag)
-print("Sold:", sold, "Earned:", earned, "Balance:", coins)
-print("Kept:", bag[1].name)
+local function medal(points)
+    if points >= 270 then
+        return "Gold"
+    elseif points >= 240 then
+        return "Silver"
+    end
+    return "Bronze"
+end
+
+local player, score = scoreRounds("Nova", 96, 72, 91, 88)
+print("Finalist:", player, "Score:", score, "Medal:", medal(score))

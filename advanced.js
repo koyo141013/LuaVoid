@@ -28,15 +28,41 @@
    replace(node,()=>trivia+`${operatorName}(${operators.get(node.operator)},(${render(node.left)}),(${render(node.right)}))`);
   }
   const packed=options.packed||options.permute;
-  function addressAllocator(){const taken=new Set();return ()=>{let n;do{n=1000+random()%999000;}while(taken.has(n));taken.add(n);return n;};}
-  function internNumber(n){let item=numericMap.get(n);if(!item){item={value:n,index:0};numericItems.push(item);numericMap.set(n,item);}return ()=>numericName+'('+(options.numbers?numberExpr(item.index):item.index)+')';}
+  function addressAllocator(){
+   const taken=new Set();
+   return ()=>{
+    let n;
+    do{n=1000+random()%16776216;}while(taken.has(n));
+    taken.add(n);
+    return n;
+   };
+  }
+  // Render a fresh expression for each reference, keeping one cached value per entry.
+  function poolAddress(index){
+   return options.sparse||options.numbers?numberExpr(index):index;
+  }
+  function internNumber(n){let item=numericMap.get(n);if(!item){item={value:n,index:0};numericItems.push(item);numericMap.set(n,item);}return ()=>numericName+'('+poolAddress(item.index)+')';}
   function numericHeader(){
    if(!numericItems.length)return '';
    for(let i=numericItems.length-1;i>0;i--){const j=random()%(i+1);[numericItems[i],numericItems[j]]=[numericItems[j],numericItems[i]];}
    const address=addressAllocator();
-   const rows=numericItems.map((item,i)=>{item.index=options.sparse?address():i+1;const a=1000+random()%65000,b=1000+random()%65000;return (options.sparse?'['+item.index+']=':'')+'{'+[item.value+a-b,a,b].join(',')+'}';});
+   const slots=[0,1,2];
+   for(let i=slots.length-1;i>0;i--){
+    const j=random()%(i+1);
+    [slots[i],slots[j]]=[slots[j],slots[i]];
+   }
+   const rows=numericItems.map((item,i)=>{
+    item.index=options.sparse?address():i+1;
+    const a=1000+random()%65000,b=1000+random()%65000;
+    const parts=[];
+    parts[slots[0]]=item.value+a-b;
+    parts[slots[1]]=a;
+    parts[slots[2]]=b;
+    const prefix=options.sparse?'['+item.index+']=':'';
+    return prefix+'{'+parts.join(',')+'}';
+   });
    const data=newName(),cache=newName(),id=newName(),row=newName(),value=newName();
-   return `local ${numericName}=(function() local ${data}={${rows.join(',')}};local ${cache}={};return function(${id}) local ${value}=${cache}[${id}];if ${value}==nil then local ${row}=${data}[${id}];${value}=${row}[1]-${row}[2]+${row}[3];${cache}[${id}]=${value} end;return ${value} end end)();\n`;
+   return `local ${numericName}=(function() local ${data}={${rows.join(',')}};local ${cache}={};return function(${id}) local ${value}=${cache}[${id}];if ${value}==nil then local ${row}=${data}[${id}];${value}=${row}[${slots[0]+1}]-${row}[${slots[1]+1}]+${row}[${slots[2]+1}];${cache}[${id}]=${value} end;return ${value} end end)();\n`;
   }
   const alphabet=(()=>{const chars=Array.from('0123456789abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ');for(let i=chars.length-1;i>0;i--){const j=random()%(i+1);[chars[i],chars[j]]=[chars[j],chars[i]];}return chars.slice(0,16);})();
   function stringBytes(raw){
@@ -58,7 +84,7 @@
    const key=bytes.join(',');let item=poolMap.get(key);
    if(!item){item={bytes,index:0};pool.push(item);poolMap.set(key,item);}
    // Parentheses also preserve Lua's f"literal" call shorthand.
-   return ()=> '('+decoderName+'('+item.index+'))';
+   return ()=> '('+decoderName+'('+poolAddress(item.index)+'))';
   }
   const internName=name=>intern(Array.from(new TextEncoder().encode(name)));
   function encodeBytes(bytes){
@@ -82,7 +108,12 @@
     item.index=options.sparse?address():index+1;const prefix=options.sparse?'['+item.index+']=':'';
     if(!options.chunks)return prefix+encodeBytes(item.bytes);
     const chunks=[];
-    for(let i=0;i<item.bytes.length;){const size=6+random()%18;chunks.push({order:chunks.length,code:encodeBytes(item.bytes.slice(i,i+size))});i+=size;}
+    for(let i=0;i<item.bytes.length;){
+     const length=item.bytes.length;
+     const size=i===0&&length>=4&&length<=23?1+random()%(length-1):6+random()%18;
+     chunks.push({order:chunks.length,code:encodeBytes(item.bytes.slice(i,i+size))});
+     i+=size;
+    }
     for(let i=chunks.length-1;i>0;i--){const j=random()%(i+1);[chunks[i],chunks[j]]=[chunks[j],chunks[i]];}
     if(chunks.length>1&&chunks.every((c,i)=>c.order===i))chunks.push(chunks.shift());
     const order=[];chunks.forEach((c,i)=>{order[c.order]=i+1;});
@@ -113,7 +144,7 @@
   function expr(node,env,mask=true){if(!node)return;
    switch(node.type){
     case 'Identifier':reference(node,env,mask);break;
-    case 'NumericLiteral':if(Number.isInteger(node.value)&&node.value>=0&&node.value<=1000000){if(options.numberpool)replace(node,internNumber(node.value));else if(options.numbers)replace(node,numberExpr(node.value));}break;
+    case 'NumericLiteral':if(Number.isInteger(node.value)&&node.value>=0&&node.value<=16777215){if(options.numberpool)replace(node,internNumber(node.value));else if(options.numbers)replace(node,numberExpr(node.value));}break;
     case 'StringLiteral':if(options.pool)hideString(node);break;
     case 'BooleanLiteral':if(options.booleans){const n=1000+random()%900000,left=internNumber(n),right=internNumber(node.value?n:n+1);replace(node,()=> '('+left()+'=='+right()+')');}break;
     case 'NilLiteral':case 'VarargLiteral':break;

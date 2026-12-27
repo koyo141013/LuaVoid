@@ -25,7 +25,7 @@
   let totalFunctions=0;
   // luaparse omits grouping parentheses from the call node's range.
   function expands(node,outerCall){
-   if(node?.type!=='CallExpression')return false;
+   if(node?.type!=='CallExpression'&&node?.type!=='VarargLiteral')return false;
    let end=node.range[1];
    for(const comment of ast.comments){
     if(comment.range[0]<end)continue;
@@ -38,13 +38,20 @@
   const layout=[1,2,3,4,5];for(let i=4;i>0;i--){const j=random()%(i+1);[layout[i],layout[j]]=[layout[j],layout[i]];}if(layout.every((v,i)=>v===i+1))layout.push(layout.shift());
   function opcode(op){if(!opcodes.has(op)){let n;do{n=1000+random()%900000;}while(keys.has(n));keys.add(n);opcodes.set(op,n);kinds.set(n,op);}return opcodes.get(op);}
   function compile(fn){
-   if(fn.parameters.some(p=>p.type!=='Identifier')||!fn.body.length||fn.body.length>128)return null;
+   if(!fn.body.length||fn.body.length>128)return null;
+   const variadic=fn.parameters.at(-1)?.type==='VarargLiteral';
+   const fixed=variadic?fn.parameters.slice(0,-1):fn.parameters;
    const env=new Map(),code=[];let reg=0;
    if(fn.identifier&&fn.identifier.type==='MemberExpression'&&fn.identifier.indexer===':')env.set('self',++reg);
-   for(const p of fn.parameters)env.set(p.name,++reg);
+   for(const p of fixed)env.set(p.name,++reg);
    const parameterCount=reg;
    const emit=(op,d,a,b)=>{const row=[opcode(op),d,a,b].filter(x=>x!==undefined);code.push(row);return row;};
    function prepareCall(node,scope){
+    // Keep varargs in Lua's native argument list so trailing nils survive.
+    if(node.type==='VarargLiteral'){
+     if(!variadic)throw 0;
+     return {slots:[],arities:['varargs']};
+    }
     const method=node.base.type==='MemberExpression'&&node.base.indexer===':';
     if(node.arguments.length>(method?31:32))throw 0;
     const args=[];
@@ -102,7 +109,7 @@
      emit('table:'+shape.join('')+':'+(tail?tail.arities.join(':'):''),d,'{'+values.join(',')+'}');
      return d;
     }
-    if(n.type==='CallExpression'){
+    if(n.type==='CallExpression'||n.type==='VarargLiteral'){
      const {slots,arities}=prepareCall(n,scope);
      const d=++reg;
      emit('call:'+arities.join(':'),d,'{'+slots.join(',')+'}');
@@ -178,8 +185,9 @@
        if(count>32)throw 0;
        const call=code.pop();
        const destinations=Array.from({length:count},()=>++reg);
-       emit('multi:'+count+':'+kinds.get(call[0]).slice(5),0,
-        call[2].slice(0,-1)+','+destinations.join(',')+'}');
+       const inputs=call[2].slice(1,-1);
+       const vector=inputs?[inputs,...destinations]:destinations;
+       emit('multi:'+count+':'+kinds.get(call[0]).slice(5),0,'{'+vector.join(',')+'}');
        values.push(...destinations);
       }else{
        const snapshot=++reg;
@@ -204,7 +212,9 @@
      if(expands(last)){
       const call=code.pop();
       const prefix=values.slice(0,-1);
-      emit('tail:'+prefix.length+':'+kinds.get(call[0]).slice(5),0,'{'+[...prefix,call[2].slice(1,-1)].join(',')+'}');
+      const inputs=call[2].slice(1,-1);
+      if(inputs)prefix.push(inputs);
+      emit('tail:'+(values.length-1)+':'+kinds.get(call[0]).slice(5),0,'{'+prefix.join(',')+'}');
      }else if(values.length===1)emit('return',0,values[0]);
      else emit('ret'+values.length,0,'{'+values.join(',')+'}');
     }
@@ -233,7 +243,7 @@
     if(fn.body.at(-1).type!=='ReturnStatement')emit('ret0',0,'{}');
     if(code.length>512)return null;
    }catch{return null;}
-   const params=[];if(parameterCount>fn.parameters.length)params.push('self');params.push(...fn.parameters.map(p=>p.name));
+   const params=[];if(parameterCount>fixed.length)params.push('self');params.push(...fixed.map(p=>p.name));
    const start=fn.body[0].range[0],end=fn.body[fn.body.length-1].range[1];
    const comments=ast.comments.filter(c=>c.range[0]>=start&&c.range[1]<=end).map(c=>source.slice(...c.range)+'\n').join('');
    const opcodeKey=1+random()%1000002,stride=1+random()%4096;
@@ -265,7 +275,7 @@
     const fields=Array(5).fill('0');values.forEach((value,i)=>{fields[layout[i]-1]=value;});return '{'+fields.join(',')+'}';
    }
    code.forEach((row,index)=>{rows[slots[index]-1]=encode(row,index);});
-   return {start,end,text:comments+'return '+helper+'({'+rows.join(',')+'},{'+params.map((param,i)=>'['+mapped(i+1)+']='+param).join(',')+'},'+opcodeKey+','+stride+')\n'};
+   return {start,end,text:comments+'return '+helper+'({'+rows.join(',')+'},{'+params.map((param,i)=>'['+mapped(i+1)+']='+param).join(',')+'},'+opcodeKey+','+stride+(variadic?',...':'')+')\n'};
   }
   const edits=[];
   function visit(n){if(!n||typeof n!=='object')return;if(Array.isArray(n)){n.forEach(visit);return;}
@@ -279,6 +289,7 @@
    let index=0;
    const next=()=>`${registers}[${instruction}[3][${++index}]]`;
    function renderCall(arities){
+    if(arities[0]==='varargs')return '...';
     const fn=next();
     const args=Array.from({length:Number(arities[0])},next);
     if(arities.length>1)args.push(renderCall(arities.slice(1)));
@@ -323,7 +334,7 @@
    return `${op}==${key} then ${action}\n`;
   });
   for(let i=branches.length-1;i>0;i--){const j=random()%(i+1);[branches[i],branches[j]]=[branches[j],branches[i]];}
-  const implementation=`function(${instructions},${registers},${opcodeKey},${stride}) local ${pc}=1;while ${pc}~=0 do local ${instruction}=${instructions}[${pc}];local ${offset}=${pc}*${stride};${pc}=${instruction}[${layout[4]}]%1024;local ${op}=(${instruction}[${layout[0]}]-${opcodeKey}-${offset})%1000003;${branches.map((b,i)=>(i?'elseif ':'if ')+b).join('')}end end end`;
+  const implementation=`function(${instructions},${registers},${opcodeKey},${stride},...) local ${pc}=1;while ${pc}~=0 do local ${instruction}=${instructions}[${pc}];local ${offset}=${pc}*${stride};${pc}=${instruction}[${layout[4]}]%1024;local ${op}=(${instruction}[${layout[0]}]-${opcodeKey}-${offset})%1000003;${branches.map((b,i)=>(i?'elseif ':'if ')+b).join('')}end end end`;
   let header=`local ${helper}=${implementation}\n`;
   if(options.decoys){
    const bank=name(),usedIds=new Set(),rows=[],fakeIds=[];
