@@ -1,3 +1,6 @@
 node_modules/
+.env
+*.sqlite
+*.sqlite-*
 .DS_Store
 Thumbs.db

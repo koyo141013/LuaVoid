@@ -174,9 +174,9 @@
     else if(['neg','not','length','move'].includes(kind))roles=[1,2];
     else if(/^ret\d+$/.test(kind)||kind.startsWith('table:')||kind.startsWith('call:')||kind.startsWith('multi:')||kind.startsWith('tail:')){
      if(kind.startsWith('table:')||kind.startsWith('call'))roles=[1];
-     const list=String(values[2]).slice(1,-1);values[2]='{'+(list?list.split(',').map(mapped).join(','):'')+'}';
+     const list=String(values[2]).slice(1,-1);values[2]='{'+(list?list.split(',').map(id=>mapped(id)+(position+1)*stride).join(','):'')+'}';
     }else roles=[1,2,3];
-    for(const field of roles)values[field]=mapped(values[field]);
+    for(const field of roles)values[field]=mapped(values[field])+(position+1)*stride;
     values[0]=(values[0]+opcodeKey+(position+1)*stride)%1000003;
     const fields=Array(4).fill('0');values.forEach((value,i)=>{fields[layout[i]-1]=value;});return '{'+fields.join(',')+'}';
    }
@@ -230,6 +230,8 @@
    else if(kind==='falsejump')action=`if not ${registers}[${instruction}[3]] then ${pc}=${instruction}[4] end`;
    else if(kind==='truejump')action=`if ${registers}[${instruction}[3]] then ${pc}=${instruction}[4] end`;
    else action=`${registers}[${instruction}[2]]=${registers}[${instruction}[3]]${kind}${registers}[${instruction}[4]]`;
+   // Register references vary with instruction position, including call/return vectors.
+   action=action.replace(new RegExp(registers+'\\[('+instruction+'\\[[234]\\](?:\\[\\d+\\])?)\\]','g'),(_,address)=>registers+'[('+address+')-('+pc+'-1)*'+stride+']');
    action=action.replace(new RegExp(instruction+'\\[([1-4])\\]','g'),(_,n)=>instruction+'['+layout[Number(n)-1]+']');
    return `${op}==${key} then ${action}\n`;
   });
