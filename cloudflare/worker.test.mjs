@@ -6,7 +6,7 @@ import {Miniflare,convertV4MiniflareOptions} from 'miniflare';
 const origin='https://koyo141013.github.io',secret='c'.repeat(43);
 async function harness(overrides={}){
  let authCalls=0;
- const mf=new Miniflare(convertV4MiniflareOptions({modules:true,scriptPath:new URL('./worker.mjs',import.meta.url).pathname.replace(/^\/([A-Za-z]:)/,'$1'),compatibilityDate:'2026-12-12',d1Databases:['DB'],bindings:{SITE_ORIGIN:origin,FIREBASE_API_KEY:'test-public-key',LOOTLABS_LINK:'https://loot-link.com/s?test',LOOTLABS_POSTBACK_SECRET:secret,...overrides},outboundService:async request=>{
+ const mf=new Miniflare(convertV4MiniflareOptions({modules:true,scriptPath:new URL('./worker.mjs',import.meta.url).pathname.replace(/^\/([A-Za-z]:)/,'$1'),compatibilityDate:'2026-12-12',d1Databases:['DB'],bindings:{SITE_ORIGIN:origin,FIREBASE_API_KEY:'test-public-key',LOOTLABS_LINK:'https://links.lootlabs.gg/s?BrBroWBc',LOOTLABS_POSTBACK_SECRET:secret,...overrides},outboundService:async request=>{
   assert.equal(new URL(request.url).origin,'https://identitytoolkit.googleapis.com');authCalls++;
   const {email,password}=await request.json();if(password==='incorrect-password')return Response.json({error:{message:'INVALID_LOGIN_CREDENTIALS'}},{status:400});
   return Response.json({localId:email==='bob@example.com'?'uid-bob':'uid-alice',email,idToken:'ignored-provider-token',refreshToken:'ignored-refresh-token'});
@@ -29,7 +29,7 @@ test('real workerd/D1: provider authentication, verified completion, parallel cl
   assert.equal((await post('/api/login',{username:'alice@example.com',password:'incorrect-password'})).status,401);
   const bob=await post('/api/register',{username:'bob@example.com',password:'password-456'});
   assert.equal((await post('/api/keys/start',{},token,'https://evil.example')).status,403);
-  const start=await post('/api/keys/start',{},token);const flow=start.data.flow;assert.equal(start.status,200);assert.equal(new URL(start.data.url).searchParams.get('puid'),flow);
+  const start=await post('/api/keys/start',{},token);const flow=start.data.flow;assert.equal(start.status,200);assert.equal(start.data.url,`https://links.lootlabs.gg/s?BrBroWBc&puid=${flow}`);assert(!start.data.url.includes('BrBroWBc='));assert.equal(new URL(start.data.url).searchParams.get('puid'),flow);
   assert.equal((await post('/api/keys/claim',{flow},token)).status,202);
   assert.equal((await mf.dispatchFetch('https://api.example/api/lootlabs/wrong?click_id='+flow+'&unique_id=event1')).status,404);
   const callback='https://api.example/api/lootlabs/'+secret+'?click_id='+flow+'&unique_id=event1';

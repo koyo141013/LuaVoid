@@ -80,7 +80,11 @@ export default {
     if(!env.LOOTLABS_LINK||!env.LOOTLABS_POSTBACK_SECRET)throw fail(503,'LootLabs 연결 준비 중입니다.');
     const target=new URL(env.LOOTLABS_LINK);if(target.protocol!=='https:')throw fail(503,'LootLabs 링크 설정을 확인하세요.');
     await limit(db,'flow:'+account.user,20,now);const flow=random();
-    await db.prepare('INSERT INTO flows(id,user,expires) VALUES (?,?,?)').bind(flow,account.user,now+1800000).run();target.searchParams.set('puid',flow);return send(200,{flow,url:target.href});
+    await db.prepare('INSERT INTO flows(id,user,expires) VALUES (?,?,?)').bind(flow,account.user,now+1800000).run();
+    // LootLabs campaign URLs use a bare query flag (for example ?BrBroWBc).
+    // URLSearchParams serializes that flag as ?BrBroWBc=, which the provider rejects.
+    const configured=env.LOOTLABS_LINK,hashAt=configured.indexOf('#'),head=hashAt<0?configured:configured.slice(0,hashAt),fragment=hashAt<0?'':configured.slice(hashAt),separator=head.includes('?')?(head.endsWith('?')||head.endsWith('&')?'':'&'):'?';
+    return send(200,{flow,url:head+separator+'puid='+encodeURIComponent(flow)+fragment});
    }
    if(url.pathname==='/api/keys/claim'){
     if(typeof input.flow!=='string'||input.flow.length>100)throw fail(400,'발급 요청이 필요합니다.');
