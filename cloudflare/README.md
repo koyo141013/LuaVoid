@@ -19,6 +19,23 @@ Firebase Spark와 Workers Free의 한도 내에서 사용합니다. 요금제를
 
 ## 2. Cloudflare 로그인 및 무료 D1 생성
 
+### OAuth에서 CSRF 오류가 반복될 때
+
+공식 대시보드의 [사용자 API 토큰](https://dash.cloudflare.com/profile/api-tokens)에서 전용 토큰을 만듭니다. 사용자 토큰의 Custom Token으로 대상 계정 하나에 **Workers Scripts Edit, D1 Edit, Account Settings Read** 및 **User Details Read, User Memberships Read**를 부여합니다. workers.dev 배포이므로 Zone/DNS/Routes 권한과 Billing 권한은 필요하지 않습니다. 계정별 UI가 Workers 역할 이름을 표시한다면 공식 [권한 안내](https://developers.cloudflare.com/workers/authorization/workers/)에 따라 생성/배포 가능한 역할로 제한하세요. Global API Key는 사용하지 않습니다. 배포 완료 후 불필요한 권한은 회수할 수 있습니다.
+
+이 폴더의 `connect-cloudflare.cmd`를 직접 실행해서 토큰을 숨김 입력창에 붙여넣습니다. 토큰은 Windows DPAPI로 현재 사용자에게 암호화된 `.cloudflare-auth.xml`에 저장되며 Git에서 제외합니다. 토큰 원문을 채팅, 소스, 커밋 또는 명령 인자로 넘기지 마세요. 파일을 다른 PC/Windows 사용자에게 복사해도 복호화되지 않습니다. 복사한 클립보드 값도 입력 후 정리하세요. 이 프로그램은 토큰을 저장할 뿐 유효성을 확인하거나 배포하지 않습니다.
+
+저장 후에는 다음과 같이 인증 내용을 출력하지 않고 Wrangler를 실행할 수 있습니다:
+
+```powershell
+node with-cloudflare-token.mjs whoami
+node with-cloudflare-token.mjs d1 create antiluavoid-access --location apac
+node with-cloudflare-token.mjs d1 migrations apply DB --remote
+node with-cloudflare-token.mjs deploy
+```
+
+`whoami`에서 실제 계정과 필요한 권한을 확인한 뒤에만 생성·배포합니다. 토큰 인증도 서버 배포 권한을 부여하므로 화면에서 권한·대상 계정을 직접 검토해야 합니다. 유료 요금제 변경은 필요하지 않습니다. 아래 OAuth 절차는 정상 작동하는 환경에서만 사용하세요.
+
 이 `cloudflare` 폴더에서 Node 24로 실행합니다:
 
 ```powershell
