@@ -61,7 +61,8 @@
    if(mode==='register')throw new Error('계정을 먼저 만든 뒤 로그인 키 얻기를 눌러 주세요.');
    await authenticate();const result=await api('/api/keys/start');flow=result.flow;persist();
    const link=byId('loot-link');link.href=result.url;link.hidden=false;byId('key-panel').hidden=false;byId('issued-key').hidden=true;byId('copy-key').hidden=true;
-   message('아래 LootLabs 링크에서 광고를 완료한 뒤 돌아와 완료 확인을 눌러 주세요.');
+   message('LootLabs로 이동합니다. 광고를 완료하면 키 발급 화면으로 돌아옵니다.');
+   location.href=result.url;
   }catch(e){message(e.message);}finally{byId('get-key').disabled=false;}
  };
  async function claim(){

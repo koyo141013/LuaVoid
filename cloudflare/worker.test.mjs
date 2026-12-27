@@ -67,7 +67,7 @@ test('email login UI integrates with the real Worker and D1',async()=>{
  try{
   vm.runInContext(readFileSync(new URL('../access.js',import.meta.url),'utf8'),context);assert.equal(el('username').type,'email');assert.equal(el('username-label').textContent,'로그인 이메일');
   el('register-toggle').onclick();el('username').value='alice@example.com';el('password').value='password-123';await el('access-form').onsubmit({preventDefault(){}});assert(el('access-message').textContent.includes('계정을 만들었습니다'));assert(el('studio').hidden);
-  await el('get-key').onclick();const flow=new URL(el('loot-link').href).searchParams.get('puid');assert(flow);
+  await el('get-key').onclick();assert.equal(context.location.href,el('loot-link').href);const flow=new URL(el('loot-link').href).searchParams.get('puid');assert(flow);
   await el('check-key').onclick();assert(el('issued-key').hidden);
   await mf.dispatchFetch('https://api.example/api/lootlabs/'+secret+'?click_id='+flow+'&unique_id=ui-event');await el('check-key').onclick();assert(el('issued-key').textContent.startsWith('ALV-'));
   await el('open-studio').onclick();assert.equal(el('studio').hidden,false);assert(await context.window.AntiLuaVoidAccess.assert());
