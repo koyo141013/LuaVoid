@@ -3,7 +3,22 @@
  const parser=typeof module!=='undefined'&&module.exports?require('./vendor/luaparse.js'):root.luaparse;
  function transform(source,options={}){
   let ast;try{ast=parser.parse(source,{ranges:true,comments:true,luaVersion:'5.1'});}catch(e){throw new Error('계산 함수 VM은 Lua 5.1 호환 구문만 지원합니다. '+e.message);}
-  const used=new Set();function collect(n){if(!n||typeof n!=='object')return;if(n.type==='Identifier')used.add(n.name);for(const v of Object.values(n))if(v&&typeof v==='object')Array.isArray(v)?v.forEach(collect):collect(v);}collect(ast);
+  const used=new Set();
+  function collect(node){
+   if(!node||typeof node!=='object')return;
+   if(node.type==='Identifier')used.add(node.name);
+   // Lua allows a single literal string or table argument without parentheses.
+   if(node.type==='StringCallExpression'||node.type==='TableCallExpression'){
+    node.arguments=[node.argument||node.arguments];
+    delete node.argument;
+    node.type='CallExpression';
+   }
+   for(const child of Object.values(node)){
+    if(Array.isArray(child))child.forEach(collect);
+    else if(child&&typeof child==='object')collect(child);
+   }
+  }
+  collect(ast);
   const random=()=>{const a=new Uint32Array(1);root.crypto.getRandomValues(a);return a[0];};
   function name(){let s;do{s='_LVvm'+random().toString(36)+random().toString(36);}while(used.has(s));used.add(s);return s;}
   const helper=name(),opcodes=new Map(),keys=new Set(),kinds=new Map();

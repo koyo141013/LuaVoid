@@ -7,9 +7,10 @@ test('login UI talks to real API, unlocks only after verified key, and locks on 
  let now=1900000000000;const secret='b'.repeat(43),origin='https://koyo141013.github.io';
  const server=createService({database:':memory:',origin,secret,lootLink:'https://loot-link.com/s?test',clock:()=>now});
  await new Promise(resolve=>server.listen(0,'127.0.0.1',resolve));const base='http://127.0.0.1:'+server.address().port;
+ const durable=new Map();
  const elements=new Map(),storage=new Map();let tick;
  const el=id=>{if(!elements.has(id))elements.set(id,{value:'',hidden:['studio','account-bar','key-panel','issued-key','copy-key'].includes(id),disabled:false,textContent:''});return elements.get(id);};
- const context=vm.createContext({window:{AntiLuaVoidAccessConfig:{apiBase:base}},document:{getElementById:el,createElement:()=>({}),body:{append:script=>queueMicrotask(()=>script.onload())}},sessionStorage:{getItem:k=>storage.get(k),setItem:(k,v)=>storage.set(k,v),removeItem:k=>storage.delete(k)},URLSearchParams,location:{search:''},performance:{now:()=>now},fetch:(url,options)=>fetch(url,{...options,headers:{...options.headers,Origin:origin}}),AbortController,setTimeout,clearTimeout,setInterval:fn=>{tick=fn;return 1;},clearInterval:()=>{},navigator:{clipboard:{writeText:async()=>{}}}});
+ const context=vm.createContext({window:{AntiLuaVoidAccessConfig:{apiBase:base}},document:{getElementById:el,createElement:()=>({}),body:{append:script=>queueMicrotask(()=>script.onload())}},localStorage:{getItem:k=>durable.get(k)||null,setItem:(k,v)=>durable.set(k,v),removeItem:k=>durable.delete(k)},sessionStorage:{getItem:k=>storage.get(k),setItem:(k,v)=>storage.set(k,v),removeItem:k=>storage.delete(k)},URLSearchParams,location:{search:''},performance:{now:()=>now},fetch:(url,options)=>fetch(url,{...options,headers:{...options.headers,Origin:origin}}),AbortController,setTimeout,clearTimeout,setInterval:fn=>{tick=fn;return 1;},clearInterval:()=>{},navigator:{clipboard:{writeText:async()=>{}}}});
  try{
   vm.runInContext(readFileSync(new URL('../access.js',import.meta.url),'utf8'),context);
   assert(el('studio').hidden);
@@ -34,8 +35,29 @@ test('login UI talks to real API, unlocks only after verified key, and locks on 
   el('username').value='ui_alice';el('username').oninput();
   assert.equal(el('login-key').value,issued);
   await el('open-studio').onclick();assert.equal(el('studio').hidden,false);assert(el('access-gate').hidden);
+  context.location.search='';
+  for(const newTab of [false,true]){
+   elements.clear();
+   if(newTab)storage.clear();
+   await vm.runInContext(readFileSync(new URL('../access.js',import.meta.url),'utf8'),context);
+   assert.equal(el('login-key').value,issued);
+   assert.equal(el('studio').hidden,newTab);
+   if(newTab)await el('open-studio').onclick();
+   el('studio-key').hidden=true;
+   el('toggle-key').onclick();
+   assert.equal(el('studio-key').textContent,issued);
+   assert.match(el('access-remaining').textContent,/23시간 59분/);
+  }
   assert(await context.window.AntiLuaVoidAccess.assert());
-  now+=86400000-60000;tick();assert.equal(el('login-key').value,'');assert(!storage.has('alv-key'));assert(el('studio').hidden);assert.equal(el('access-gate').hidden,false);
+  now+=86400000-60000;tick();assert.equal(el('login-key').value,'');assert(!storage.has('alv-key'));assert.equal(durable.size,0);assert(el('studio').hidden);assert.equal(el('access-gate').hidden,false);
   await el('logout').onclick();assert.equal(storage.size,0);
+  el('username').value='ui_alice';el('password').value='browser-test-password';
+  await el('get-key').onclick();
+  const again=new URL(el('loot-link').href).searchParams.get('puid');
+  await fetch(base+'/api/lootlabs/'+secret+'?click_id='+again+'&unique_id=ui-event2');
+  await el('check-key').onclick();
+  assert.equal(durable.size,1);
+  await el('gate-logout').onclick();
+  assert.equal(storage.size,0);assert.equal(durable.size,0);
  }finally{await new Promise(resolve=>server.close(resolve));}
 });
