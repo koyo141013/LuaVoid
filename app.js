@@ -12,34 +12,70 @@ $('source').addEventListener('input',()=>{invalidate();$('inputSize').textConten
 for(const id of [...basicOptions,...advancedOptions])$(id).addEventListener('change',()=>{invalidate();$('preset').value='custom';});
 $('preset').addEventListener('change',()=>{applyPreset($('preset').value);status('설정 적용 완료. 긴 코드 프리셋은 VM·흐름 분기화·토큰 압축 등을 끄고 처리 부담을 줄입니다.');});
 $('sample').onclick=()=>{
- $('source').value=`-- Arena finals: drop the lowest round and rank the remaining score
-local function scoreRounds(player, ...)
-    local rounds = { ... }
-    local total, lowest = 0, rounds[1]
-    for i = 1, #rounds do
-        local points = rounds[i]
-        total = total + points
-        if points < lowest then
-            lowest = points
+ $('source').value=`-- Rescue route: 0 = wall, positive values = cost to enter
+local terrain = {
+    {1, 1, 8, 1, 1, 1},
+    {1, 0, 1, 0, 6, 1},
+    {1, 1, 1, 2, 1, 1},
+    {4, 0, 0, 0, 1, 0},
+    {1, 1, 1, 9, 1, 1}
+}
+
+local function cheapestOpen(frontier, costs)
+    local best = 1
+    for i = 2, #frontier do
+        if costs[frontier[i]] < costs[frontier[best]] then
+            best = i
         end
     end
-    return player, total - lowest
+    return table.remove(frontier, best)
 end
 
-local function medal(points)
-    if points >= 270 then
-        return "Gold"
-    elseif points >= 240 then
-        return "Silver"
+local function traceRoute(parent, cell)
+    local route = {}
+    while cell do
+        table.insert(route, 1, cell)
+        cell = parent[cell]
     end
-    return "Bronze"
+    return table.concat(route, " -> ")
 end
 
-local player, score = scoreRounds("Nova", 96, 72, 91, 88)
-print("Finalist:", player, "Score:", score, "Medal:", medal(score))
+local function rescue(grid, start, goal)
+    local height, width = #grid, #grid[1]
+    local costs, parent, frontier = { [start] = 0 }, {}, { start }
+    local steps = { {0, 1}, {1, 0}, {0, -1}, {-1, 0} }
+    local directions = #steps
+    while #frontier > 0 do
+        local cell = cheapestOpen(frontier, costs)
+        if cell == goal then
+            return costs[cell], traceRoute(parent, cell)
+        end
+        local row = math.floor((cell - 1) / width) + 1
+        local col = (cell - 1) % width + 1
+        for i = 1, directions do
+            local r, c = row + steps[i][1], col + steps[i][2]
+            if r >= 1 and r <= height and c >= 1 and c <= width then
+                local weight = grid[r][c]
+                local neighbor = (r - 1) * width + c
+                local candidate = costs[cell] + weight
+                if weight > 0 and (not costs[neighbor] or candidate < costs[neighbor]) then
+                    if not costs[neighbor] then
+                        frontier[#frontier + 1] = neighbor
+                    end
+                    costs[neighbor], parent[neighbor] = candidate, cell
+                end
+            end
+        end
+    end
+    return nil, "No route"
+end
+
+local cost, route = rescue(terrain, 1, 30)
+print("Energy:", cost)
+print("Route:", route)
 `;
  $('source').dispatchEvent(new Event('input'));
- status('최저 점수를 제외하고 메달을 결정하는 아레나 결승 예제를 불러왔습니다.');
+ status('구조 경로 예제 · 벽을 피해 1번에서 30번 칸까지 최소 에너지로 이동합니다.');
 };
 $('file').onchange=async e=>{const file=e.target.files[0];if(!file)return;const input=e.target;input.value='';if(file.size>5*1024*1024){status('5 MB 이하의 파일을 선택하세요.');return;}try{$('source').value=await file.text();$('source').dispatchEvent(new Event('input'));status(file.name+' 불러오기 완료'+(file.size>256*1024?' · 긴 코드 프리셋을 권장합니다.':''));}catch{status('파일을 읽지 못했습니다.');}};
 $('cancel').onclick=()=>{if(activeWorker){stopJob();status('작업을 취소했습니다. 입력 코드는 유지됩니다.');}};
@@ -51,7 +87,7 @@ $('run').onclick=async()=>{
  const options=Object.fromEntries([...basicOptions,...advancedOptions].map(id=>[id,$(id).checked]));
  const started=Date.now();let stage='작업 시작';
  const update=()=>status(stage+' · '+((Date.now()-started)/1000).toFixed(1)+'초 · 취소 가능');
- let worker;try{worker=new Worker('worker.js?v=0.8.0');}catch{status('백그라운드 작업을 시작하지 못했습니다. 공개 GitHub Pages 사이트에서 다시 열어 주세요.');return;}
+ let worker;try{worker=new Worker('worker.js?v=0.8.1');}catch{status('백그라운드 작업을 시작하지 못했습니다. 공개 GitHub Pages 사이트에서 다시 열어 주세요.');return;}
  activeWorker=worker;$('run').disabled=true;$('cancel').disabled=false;update();timer=setInterval(update,500);
  worker.onmessage=({data})=>{
   if(activeWorker!==worker)return;

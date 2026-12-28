@@ -154,6 +154,15 @@
    }
    let statements=0;
    function literalNumber(n){if(n.type==='NumericLiteral'&&Number.isFinite(n.value)&&Math.abs(n.value)<=1000000)return n.value;if(n.type==='UnaryExpression'&&n.operator==='-'&&n.argument.type==='NumericLiteral')return -literalNumber(n.argument);throw 0;}
+   function jumpUnless(condition,scope,target){
+    // Fuse only direct comparisons. Logical expressions still need short-circuit evaluation.
+    if(condition.type==='BinaryExpression'&&['<','>','<=','>=','==','~='].includes(condition.operator)){
+     const left=expr(condition.left,scope);
+     const right=expr(condition.right,scope);
+     return emit('unless:'+condition.operator,left,right,target);
+    }
+    return emit('falsejump',0,expr(condition,scope),target);
+   }
    function block(body,scope,breaks){for(const s of body){if(++statements>128)throw 0;
     if(s.type==='LocalStatement'||s.type==='AssignmentStatement'){
      if(s.variables.length>128)throw 0;
@@ -220,20 +229,30 @@
     }
     else if(s.type==='CallStatement')expr(s.expression,scope);
     else if(s.type==='DoStatement')block(s.body,new Map(scope),breaks);
-    else if(s.type==='IfStatement'){const exits=[];for(const clause of s.clauses){let branch;if(clause.condition)branch=emit('falsejump',0,expr(clause.condition,scope),0);block(clause.body,new Map(scope),breaks);exits.push(emit('jump',0,0));if(branch)branch[3]=code.length+1;}for(const exit of exits)exit[2]=code.length+1;}
-    else if(s.type==='WhileStatement'){const start=code.length+1,exit=emit('falsejump',0,expr(s.condition,scope),0),inner=[];block(s.body,new Map(scope),inner);emit('jump',0,start);exit[3]=code.length+1;for(const jump of inner)jump[2]=code.length+1;}
-    else if(s.type==='RepeatStatement'){const start=code.length+1,localScope=new Map(scope),inner=[];block(s.body,localScope,inner);emit('falsejump',0,expr(s.condition,localScope),start);for(const jump of inner)jump[2]=code.length+1;}
+    else if(s.type==='IfStatement'){const exits=[];for(const clause of s.clauses){let branch;if(clause.condition)branch=jumpUnless(clause.condition,scope,0);block(clause.body,new Map(scope),breaks);exits.push(emit('jump',0,0));if(branch)branch[3]=code.length+1;}for(const exit of exits)exit[2]=code.length+1;}
+    else if(s.type==='WhileStatement'){const start=code.length+1,exit=jumpUnless(s.condition,scope,0),inner=[];block(s.body,new Map(scope),inner);emit('jump',0,start);exit[3]=code.length+1;for(const jump of inner)jump[2]=code.length+1;}
+    else if(s.type==='RepeatStatement'){const start=code.length+1,localScope=new Map(scope),inner=[];block(s.body,localScope,inner);jumpUnless(s.condition,localScope,start);for(const jump of inner)jump[2]=code.length+1;}
     else if(s.type==='ForGenericStatement')genericLoop(s,scope);
     else if(s.type==='ForNumericStatement'){
-     // Length bounds are evaluated once, even when the loop changes the table.
-     for(const bound of [s.start,s.end]){
-      if(bound.type==='UnaryExpression'&&bound.operator==='#')continue;
-      literalNumber(bound);
-     }
      const stepValue=s.step?literalNumber(s.step):1;
      if(stepValue===0)throw 0;
-     const initial=expr(s.start,scope),limit=expr(s.end,scope),step=s.step?expr(s.step,scope):++reg;if(!s.step)emit('const',step,'1');
-     const counter=++reg,visible=++reg;emit('move',counter,initial);const start=code.length+1,test=++reg;emit(stepValue>0?'<=':'>=',test,counter,limit);const exit=emit('falsejump',0,test,0),inner=[],loopScope=new Map(scope);loopScope.set(s.variable.name,visible);emit('move',visible,counter);block(s.body,loopScope,inner);emit('+',counter,counter,step);emit('jump',0,start);exit[3]=code.length+1;for(const jump of inner)jump[2]=code.length+1;
+     // Evaluate the bounds once in the outer scope. The body can reassign either source.
+     const initial=expr(s.start,scope);
+     const last=expr(s.end,scope);
+     const step=++reg,counter=++reg,limit=++reg,visible=++reg;
+     emit('const',step,String(stepValue));
+     emit('bound',counter,initial);
+     emit('bound',limit,last);
+     const start=code.length+1;
+     const exit=emit(stepValue>0?'unless:<=':'unless:>=',counter,limit,0);
+     const inner=[],loopScope=new Map(scope);
+     loopScope.set(s.variable.name,visible);
+     emit('move',visible,counter);
+     block(s.body,loopScope,inner);
+     emit('+',counter,counter,step);
+     emit('jump',0,start);
+     exit[3]=code.length+1;
+     for(const jump of inner)jump[2]=code.length+1;
     }
     else if(s.type==='BreakStatement'&&breaks)breaks.push(emit('jump',0,0));
     else throw 0;
@@ -261,7 +280,7 @@
     const offset=slot*stride;
     const nextSlot=slots[index+1]||0;const values=row.slice(),kind=kinds.get(row[0]);let roles=[];
     if(kind==='const'||kind==='read'||kind==='write')roles=[1];else if(kind==='return')roles=[2];else if(kind==='jump')roles=[];else if(kind==='falsejump'||kind==='truejump')roles=[2];
-    else if(['neg','not','length','move'].includes(kind))roles=[1,2];
+    else if(kind.startsWith('unless:')||['neg','not','length','move','bound'].includes(kind))roles=[1,2];
     else if(/^ret\d+$/.test(kind)||kind.startsWith('table:')||kind.startsWith('call:')||kind.startsWith('multi:')||kind.startsWith('tail:')){
      if(kind.startsWith('table:')||kind.startsWith('call'))roles=[1];
      const list=String(values[2]).slice(1,-1);values[2]='{'+(list?list.split(',').map(id=>mapped(id)+offset).join(','):'')+'}';
@@ -269,7 +288,7 @@
     for(const field of roles)values[field]=mapped(values[field])+offset;
     values[0]=(values[0]+opcodeKey+offset)%1000003;
     if(kind==='jump')values[2]=slots[row[2]-1]+offset;
-    if(kind==='falsejump'||kind==='truejump')values[3]=slots[row[3]-1]+offset;
+    if(kind.startsWith('unless:')||kind==='falsejump'||kind==='truejump')values[3]=slots[row[3]-1]+offset;
     // The low ten bits store the next slot (at most 512 slots).
     values[4]=(1+random()%8192)*1024+nextSlot;
     const fields=Array(5).fill('0');values.forEach((value,i)=>{fields[layout[i]-1]=value;});return '{'+fields.join(',')+'}';
@@ -323,8 +342,13 @@
     }
    }
    else if(kind.startsWith('call:'))action=`${registers}[${instruction}[2]]=`+renderCall(kind.split(':').slice(1));
+   else if(kind==='bound')action=`${registers}[${instruction}[2]]=${registers}[${instruction}[3]]+0`;
    else if(kind==='move')action=`${registers}[${instruction}[2]]=${registers}[${instruction}[3]]`;
    else if(kind==='jump')action=`${pc}=${instruction}[3]-${offset}`;
+   else if(kind.startsWith('unless:')){
+    const comparison=kind.slice(7);
+    action=`if not (${registers}[${instruction}[2]]${comparison}${registers}[${instruction}[3]]) then ${pc}=${instruction}[4]-${offset} end`;
+   }
    else if(kind==='falsejump')action=`if not ${registers}[${instruction}[3]] then ${pc}=${instruction}[4]-${offset} end`;
    else if(kind==='truejump')action=`if ${registers}[${instruction}[3]] then ${pc}=${instruction}[4]-${offset} end`;
    else action=`${registers}[${instruction}[2]]=${registers}[${instruction}[3]]${kind}${registers}[${instruction}[4]]`;
