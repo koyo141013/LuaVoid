@@ -35,10 +35,19 @@
    if(outerCall)return !source.slice(end,outerCall.range[1]-1).trim();
    return source.slice(end).trimStart()[0]!==')';
   }
-  const layout=[1,2,3,4,5];for(let i=4;i>0;i--){const j=random()%(i+1);[layout[i],layout[j]]=[layout[j],layout[i]];}if(layout.every((v,i)=>v===i+1))layout.push(layout.shift());
+  const packed=!!options.packed;
+  const maxInstructions=packed?1536:512;
+  const maxStatements=packed?384:128;
+  // The packed stream carries the opcode and successor. Only operands stay in rows.
+  const layout=packed?[0,1,2,3]:[1,2,3,4,5];
+  const first=packed?1:0;
+  for(let i=layout.length-1;i>first;i--){
+   const j=first+random()%(i-first+1);
+   [layout[i],layout[j]]=[layout[j],layout[i]];
+  }
   function opcode(op){if(!opcodes.has(op)){let n;do{n=1000+random()%900000;}while(keys.has(n));keys.add(n);opcodes.set(op,n);kinds.set(n,op);}return opcodes.get(op);}
   function compile(fn){
-   if(!fn.body.length||fn.body.length>128)return null;
+   if(!fn.body.length||fn.body.length>maxStatements)return null;
    const variadic=fn.parameters.at(-1)?.type==='VarargLiteral';
    const fixed=variadic?fn.parameters.slice(0,-1):fn.parameters;
    const env=new Map(),code=[];let reg=0;
@@ -163,7 +172,7 @@
     }
     return emit('falsejump',0,expr(condition,scope),target);
    }
-   function block(body,scope,breaks){for(const s of body){if(++statements>128)throw 0;
+   function block(body,scope,breaks){for(const s of body){if(++statements>maxStatements)throw 0;
     if(s.type==='LocalStatement'||s.type==='AssignmentStatement'){
      if(s.variables.length>128)throw 0;
      const declaring=s.type==='LocalStatement';
@@ -260,7 +269,7 @@
    try{
     block(fn.body,env,null);
     if(fn.body.at(-1).type!=='ReturnStatement')emit('ret0',0,'{}');
-    if(code.length>512)return null;
+    if(code.length>maxInstructions)return null;
    }catch{return null;}
    const params=[];if(parameterCount>fixed.length)params.push('self');params.push(...fixed.map(p=>p.name));
    const start=fn.body[0].range[0],end=fn.body[fn.body.length-1].range[1];
@@ -275,6 +284,8 @@
     [slots[i],slots[j]]=[slots[j],slots[i]];
    }
    const rows=new Array(code.length);
+   const bytes=packed?new Uint8Array(code.length*4):null;
+   const stream=packed?new DataView(bytes.buffer):null;
    function encode(row,index){
     const slot=slots[index];
     const offset=slot*stride;
@@ -289,12 +300,19 @@
     values[0]=(values[0]+opcodeKey+offset)%1000003;
     if(kind==='jump')values[2]=slots[row[2]-1]+offset;
     if(kind.startsWith('unless:')||kind==='falsejump'||kind==='truejump')values[3]=slots[row[3]-1]+offset;
-    // The low ten bits store the next slot (at most 512 slots).
-    values[4]=(1+random()%8192)*1024+nextSlot;
-    const fields=Array(5).fill('0');values.forEach((value,i)=>{fields[layout[i]-1]=value;});return '{'+fields.join(',')+'}';
+    if(packed){
+     // 20 opcode bits and 11 successor bits fit even in signed 32-bit Lua runtimes.
+     stream.setUint32((slot-1)*4,values[0]*2048+nextSlot,true);
+    }else{
+     values[4]=(1+random()%8192)*1024+nextSlot;
+    }
+    const fields=Array(packed?3:5).fill('0');
+    values.forEach((value,i)=>{if(i>=first)fields[layout[i]-1]=value;});
+    return '{'+fields.join(',')+'}';
    }
    code.forEach((row,index)=>{rows[slots[index]-1]=encode(row,index);});
-   return {start,end,text:comments+'return '+helper+'({'+rows.join(',')+'},{'+params.map((param,i)=>'['+mapped(i+1)+']='+param).join(',')+'},'+opcodeKey+','+stride+(variadic?',...':'')+')\n'};
+   const header=packed?'[0]="'+Array.from(bytes,b=>'\\'+String(b).padStart(3,'0')).join('')+'",':'';
+   return {start,end,text:comments+'return '+helper+'({'+header+rows.join(',')+'},{'+params.map((param,i)=>'['+mapped(i+1)+']='+param).join(',')+'},'+opcodeKey+','+stride+(variadic?',...':'')+')\n'};
   }
   const edits=[];
   function visit(n){if(!n||typeof n!=='object')return;if(Array.isArray(n)){n.forEach(visit);return;}
@@ -359,13 +377,36 @@
   });
   const flow=typeof module!=='undefined'&&module.exports?require('./flow.js'):root.LuaVoidFlow;
   const dispatch=flow.dispatch(op,branches,random);
+  let setup='';
+  let fetchInstruction=`
+    ${pc}=${instruction}[${layout[4]}]%1024
+    local ${op}=(${instruction}[${layout[0]}]-${opcodeKey}-${offset})%1000003`;
+  if(packed){
+   const raw=name(),library=name(),buf=name(),index=name(),word=name();
+   const a=name(),b=name(),c=name(),d=name();
+   setup=`
+    local ${raw}=${instructions}[0]
+    local ${library}=buffer
+    local ${buf}=type(${library})=="table" and ${library}.readu32 and ${library}.fromstring and ${library}.fromstring(${raw})`;
+   fetchInstruction=`
+    local ${index}=(${pc}-1)*4
+    local ${word}
+    if ${buf} then
+     ${word}=${library}.readu32(${buf},${index})
+    else
+     local ${a},${b},${c},${d}=string.byte(${raw},${index}+1,${index}+4)
+     ${word}=${a}+256*(${b}+256*(${c}+256*${d}))
+    end
+    ${pc}=${word}%2048
+    local ${op}=((${word}-${pc})/2048-${opcodeKey}-${offset})%1000003`;
+  }
   const implementation=`function(${instructions},${registers},${opcodeKey},${stride},...)
    local ${pc}=1
+   ${setup}
    while ${pc}~=0 do
     local ${instruction}=${instructions}[${pc}]
     local ${offset}=${pc}*${stride}
-    ${pc}=${instruction}[${layout[4]}]%1024
-    local ${op}=(${instruction}[${layout[0]}]-${opcodeKey}-${offset})%1000003
+    ${fetchInstruction}
     ${dispatch}
    end
   end`;

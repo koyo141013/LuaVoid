@@ -54,7 +54,8 @@
    const branches=nodes.map((node,i)=>{
     const end=i+1<nodes.length?nodes[i+1].range[0]:node.range[1];
     const code=render(node.range[0],end);
-    const advance=node.type==='ReturnStatement'?'':'\n'+state+'='+labels[i+1]+';';
+    const delta=labels[i+1]-labels[i];
+    const advance=node.type==='ReturnStatement'?'':'\n'+state+'='+state+'+('+delta+');';
     return {key:labels[i],action:code+advance};
    });
    const start=nodes[0].range[0],end=nodes[nodes.length-1].range[1];
@@ -71,7 +72,7 @@
    if(Array.isArray(node.body)){
     let run=[];
     function flush(){if(run.length>=2)flatten(run);run=[];}
-    for(const statement of node.body){if(eligible(statement)){run.push(statement);if(run.length===32)flush();}else flush();}
+    for(const statement of node.body){if(eligible(statement)){run.push(statement);if(run.length===128)flush();}else flush();}
     flush();
    }
   }
