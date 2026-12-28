@@ -4,6 +4,7 @@
  function transform(source,options={}){
   let ast;try{ast=parser.parse(source,{ranges:true,comments:true,scope:true,luaVersion:'5.1'});}catch(e){throw new Error('계산 함수 VM은 Lua 5.1 호환 구문만 지원합니다. '+e.message);}
   const used=new Set();
+  const containsFunction=new WeakSet(),containsVarargs=new WeakSet();
   function collect(node){
    if(!node||typeof node!=='object')return;
    if(node.type==='Identifier')used.add(node.name);
@@ -13,9 +14,17 @@
     delete node.argument;
     node.type='CallExpression';
    }
+   if(node.type==='FunctionDeclaration')containsFunction.add(node);
+   if(node.type==='VarargLiteral')containsVarargs.add(node);
+   function visitChild(child){
+    if(!child||typeof child!=='object')return;
+    collect(child);
+    if(containsFunction.has(child))containsFunction.add(node);
+    if(containsVarargs.has(child))containsVarargs.add(node);
+   }
    for(const child of Object.values(node)){
-    if(Array.isArray(child))child.forEach(collect);
-    else if(child&&typeof child==='object')collect(child);
+    if(Array.isArray(child))child.forEach(visitChild);
+    else visitChild(child);
    }
   }
   collect(ast);
@@ -46,7 +55,7 @@
    [layout[i],layout[j]]=[layout[j],layout[i]];
   }
   function opcode(op){if(!opcodes.has(op)){let n;do{n=1000+random()%900000;}while(keys.has(n));keys.add(n);opcodes.set(op,n);kinds.set(n,op);}return opcodes.get(op);}
-  function compile(fn){
+  function compile(fn,prefix='return '){
    if(!fn.body.length||fn.body.length>maxStatements)return null;
    const variadic=fn.parameters.at(-1)?.type==='VarargLiteral';
    const fixed=variadic?fn.parameters.slice(0,-1):fn.parameters;
@@ -364,15 +373,57 @@
    }
    code.forEach((row,index)=>{rows[slots[index]-1]=encode(row,index);});
    const header=packed?'[0]="'+Array.from(bytes,b=>'\\'+String(b).padStart(3,'0')).join('')+'",':'';
-   return {start,end,instructions:code.length,text:comments+'return '+helper+'({'+header+rows.join(',')+'},{'+params.map((param,i)=>'['+mapped(i+1)+']='+param).join(',')+'},'+opcodeKey+','+stride+(variadic?',...':'')+')\n'};
+   return {start,end,instructions:code.length,text:comments+prefix+helper+'({'+header+rows.join(',')+'},{'+params.map((param,i)=>'['+mapped(i+1)+']='+param).join(',')+'},'+opcodeKey+','+stride+(variadic?',...':'')+')\n'};
+  }
+  // A terminal region can return directly to the chunk's caller. Starting after the
+  // last closure keeps the declarations it captures in their original scope.
+  function compileEntry(){
+   let start=ast.body.length;
+   while(start>0&&ast.body.length-start<maxStatements){
+    const statement=ast.body[start-1];
+    if(containsFunction.has(statement))break;
+    if(statement.type==='AssignmentStatement'&&statement.variables.some(v=>v.type==='Identifier'&&!v.isLocal))break;
+    start--;
+   }
+   const body=ast.body.slice(start);
+   if(!body.length)return null;
+   if(body.length===1&&body[0].type==='ReturnStatement'&&
+      body[0].arguments.every(arg=>arg.type.endsWith('Literal')))return null;
+   const parameters=body.some(statement=>containsVarargs.has(statement))?[{type:'VarargLiteral'}]:[];
+   const edit=compile({body,parameters});
+   return edit&&{...edit,statements:body.length};
   }
   const edits=[];
   function visit(n){if(!n||typeof n!=='object')return;if(Array.isArray(n)){n.forEach(visit);return;}
    if(n.type==='FunctionDeclaration'){totalFunctions++;const edit=compile(n);if(edit){edits.push(edit);return;}}
    for(const v of Object.values(n))if(v&&typeof v==='object')visit(v);
   }visit(ast);
+  const applied=edits.length;
+  let topLevel=0;
+  if(options.minivm&&!used.has('setfenv')&&!used.has('getfenv')){
+   const entry=compileEntry();
+   if(entry){
+    edits.push(entry);
+    topLevel=entry.statements;
+   }
+   // Earlier locals can be captured by later functions. Keep their declarations in
+   // the chunk and evaluate only the initializer list through a VM return.
+   for(const statement of ast.body){
+    if(entry&&statement.range[0]>=entry.start)break;
+    if(statement.type!=='LocalStatement'||!statement.init.length||containsFunction.has(statement))continue;
+    const prefix='local '+statement.variables.map(v=>v.name).join(',')+'=';
+    const parameters=containsVarargs.has(statement)?[{type:'VarargLiteral'}]:[];
+    const result={type:'ReturnStatement',range:statement.range,arguments:statement.init};
+    const initializer=compile({body:[result],parameters},prefix);
+    if(initializer){
+     edits.push(initializer);
+     topLevel++;
+    }
+   }
+  }
   options.onVmInstructions?.(edits.reduce((total,edit)=>total+edit.instructions,0));
-  options.onVmStats?.({total:totalFunctions,applied:edits.length});
+  options.onVmStats?.({total:totalFunctions,applied});
+  options.onVmEntry?.({applied:topLevel,total:ast.body.filter(n=>!containsFunction.has(n)).length});
   if(!edits.length)return source;
   const instructions=name(),registers=name(),pc=name(),offset=name(),instruction=name(),op=name(),opcodeKey=name(),stride=name();
   const branches=Array.from(opcodes,([kind,key])=>{
