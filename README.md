@@ -1,4 +1,4 @@
-# AntiLuaVoid v0.9.0
+# AntiLuaVoid v0.9.1
 
 [공개 사이트](https://koyo141013.github.io/LuaVoid/) · [GitHub 저장소](https://github.com/koyo141013/LuaVoid)
 
@@ -11,6 +11,8 @@ LootLabs 광고 링크의 목적지는 `https://koyo141013.github.io/LuaVoid/?ke
 5 MB 이하 코드 입력·파일 열기, 결과 복사·다운로드를 지원합니다. Lua 코드는 서버로 전송하지 않으며 브라우저 Worker에서 처리합니다. 공개 소스의 클라이언트 엔진을 복제·수정하는 것까지 막지는 못합니다.
 
 ## 이번 업그레이드
+
+VM은 조건문에서 and/or를 단락 분기로 처리하고, 단일 대입이나 지역 변수 초기화에서는 가능한 경우 계산 결과를 목적지에 바로 기록합니다. 병렬 대입에서 덮어쓸 원본은 미리 보관합니다. 표시되는 명령 수는 생성된 VM 명령의 합계입니다.
 
 강화·최대 프리셋은 명령 번호와 다음 명령 위치를 4바이트 단위로 묶고, 피연산자는 별도 테이블에 저장합니다. Luau에서는 buffer.fromstring과 buffer.readu32를 사용하고, 일반 Lua에서는 string.byte로 읽습니다. 실행 흐름은 현재 상태에 다음 상태까지의 차이를 더해 전환합니다.
 

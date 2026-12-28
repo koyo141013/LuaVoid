@@ -163,14 +163,28 @@
    }
    let statements=0;
    function literalNumber(n){if(n.type==='NumericLiteral'&&Number.isFinite(n.value)&&Math.abs(n.value)<=1000000)return n.value;if(n.type==='UnaryExpression'&&n.operator==='-'&&n.argument.type==='NumericLiteral')return -literalNumber(n.argument);throw 0;}
-   function jumpUnless(condition,scope,target){
-    // Fuse only direct comparisons. Logical expressions still need short-circuit evaluation.
-    if(condition.type==='BinaryExpression'&&['<','>','<=','>=','==','~='].includes(condition.operator)){
-     const left=expr(condition.left,scope);
-     const right=expr(condition.right,scope);
-     return emit('unless:'+condition.operator,left,right,target);
+   function patchBranches(branches,target){
+    for(const branch of branches)branch[3]=target;
+   }
+   // A condition only needs a destination. Keep value-producing and/or in expr().
+   function conditionBranches(node,scope,whenTrue=false){
+    if(node.type==='UnaryExpression'&&node.operator==='not'){
+     return conditionBranches(node.argument,scope,!whenTrue);
     }
-    return emit('falsejump',0,expr(condition,scope),target);
+    if(node.type==='LogicalExpression'){
+     const stopOnTrue=node.operator==='or';
+     const left=conditionBranches(node.left,scope,stopOnTrue);
+     const right=conditionBranches(node.right,scope,whenTrue);
+     if(stopOnTrue===whenTrue)return left.concat(right);
+     patchBranches(left,code.length+1);
+     return right;
+    }
+    if(!whenTrue&&node.type==='BinaryExpression'&&['<','>','<=','>=','==','~='].includes(node.operator)){
+     const left=expr(node.left,scope);
+     const right=expr(node.right,scope);
+     return [emit('unless:'+node.operator,left,right,0)];
+    }
+    return [emit(whenTrue?'truejump':'falsejump',0,expr(node,scope),0)];
    }
    function block(body,scope,breaks){for(const s of body){if(++statements>maxStatements)throw 0;
     if(s.type==='LocalStatement'||s.type==='AssignmentStatement'){
@@ -196,6 +210,7 @@
       return {table,key:savedKey};
      });
      const values=[];
+     const overwritten=new Set(targets.map(target=>target.slot).filter(Boolean));
      for(const [index,node] of s.init.entries()){
       const result=expr(node,scope);
       const count=s.variables.length-index;
@@ -207,10 +222,20 @@
        const vector=inputs?[inputs,...destinations]:destinations;
        emit('multi:'+count+':'+kinds.get(call[0]).slice(5),0,'{'+vector.join(',')+'}');
        values.push(...destinations);
-      }else{
+      }else if(overwritten.has(result)&&targets.length>1){
+       // In a parallel assignment a later store can overwrite a source, e.g. a,b=b,a.
        const snapshot=++reg;
        emit('move',snapshot,result);
        values.push(snapshot);
+      }else{
+       const destination=targets[index]?.slot;
+       const producer=code.at(-1);
+       // Fresh expression results have one producer except for short-circuit values.
+       const fresh=node.type!=='LogicalExpression'&&!(node.type==='Identifier'&&scope.has(node.name));
+       if(destination&&fresh&&(declaring||s.init.length===1)&&producer?.[1]===result){
+        producer[1]=destination;
+        values.push(destination);
+       }else values.push(result);
       }
      }
      if(declaring)s.variables.forEach((variable,i)=>scope.set(variable.name,targets[i].slot));
@@ -221,7 +246,10 @@
       return target.slot?['move',target.slot,value]:['setindex',target.table,target.key,value];
      });
      if(!declaring)stores.reverse();
-     for(const store of stores)emit(...store);
+     for(const store of stores){
+      if(store[0]==='move'&&store[1]===store[2])continue;
+      emit(...store);
+     }
     }
     else if(s.type==='ReturnStatement'){
      if(s.arguments.length>32)throw 0;
@@ -238,9 +266,33 @@
     }
     else if(s.type==='CallStatement')expr(s.expression,scope);
     else if(s.type==='DoStatement')block(s.body,new Map(scope),breaks);
-    else if(s.type==='IfStatement'){const exits=[];for(const clause of s.clauses){let branch;if(clause.condition)branch=jumpUnless(clause.condition,scope,0);block(clause.body,new Map(scope),breaks);exits.push(emit('jump',0,0));if(branch)branch[3]=code.length+1;}for(const exit of exits)exit[2]=code.length+1;}
-    else if(s.type==='WhileStatement'){const start=code.length+1,exit=jumpUnless(s.condition,scope,0),inner=[];block(s.body,new Map(scope),inner);emit('jump',0,start);exit[3]=code.length+1;for(const jump of inner)jump[2]=code.length+1;}
-    else if(s.type==='RepeatStatement'){const start=code.length+1,localScope=new Map(scope),inner=[];block(s.body,localScope,inner);jumpUnless(s.condition,localScope,start);for(const jump of inner)jump[2]=code.length+1;}
+    else if(s.type==='IfStatement'){
+     const exits=[];
+     for(const [index,clause] of s.clauses.entries()){
+      const skip=clause.condition?conditionBranches(clause.condition,scope):[];
+      block(clause.body,new Map(scope),breaks);
+      const last=clause.body.at(-1)?.type;
+      if(index+1<s.clauses.length&&last!=='ReturnStatement'&&last!=='BreakStatement'){
+       exits.push(emit('jump',0,0));
+      }
+      patchBranches(skip,code.length+1);
+     }
+     for(const jump of exits)jump[2]=code.length+1;
+    }
+    else if(s.type==='WhileStatement'){
+     const start=code.length+1,inner=[];
+     const exit=conditionBranches(s.condition,scope);
+     block(s.body,new Map(scope),inner);
+     emit('jump',0,start);
+     patchBranches(exit,code.length+1);
+     for(const jump of inner)jump[2]=code.length+1;
+    }
+    else if(s.type==='RepeatStatement'){
+     const start=code.length+1,localScope=new Map(scope),inner=[];
+     block(s.body,localScope,inner);
+     patchBranches(conditionBranches(s.condition,localScope),start);
+     for(const jump of inner)jump[2]=code.length+1;
+    }
     else if(s.type==='ForGenericStatement')genericLoop(s,scope);
     else if(s.type==='ForNumericStatement'){
      const stepValue=s.step?literalNumber(s.step):1;
@@ -312,13 +364,14 @@
    }
    code.forEach((row,index)=>{rows[slots[index]-1]=encode(row,index);});
    const header=packed?'[0]="'+Array.from(bytes,b=>'\\'+String(b).padStart(3,'0')).join('')+'",':'';
-   return {start,end,text:comments+'return '+helper+'({'+header+rows.join(',')+'},{'+params.map((param,i)=>'['+mapped(i+1)+']='+param).join(',')+'},'+opcodeKey+','+stride+(variadic?',...':'')+')\n'};
+   return {start,end,instructions:code.length,text:comments+'return '+helper+'({'+header+rows.join(',')+'},{'+params.map((param,i)=>'['+mapped(i+1)+']='+param).join(',')+'},'+opcodeKey+','+stride+(variadic?',...':'')+')\n'};
   }
   const edits=[];
   function visit(n){if(!n||typeof n!=='object')return;if(Array.isArray(n)){n.forEach(visit);return;}
    if(n.type==='FunctionDeclaration'){totalFunctions++;const edit=compile(n);if(edit){edits.push(edit);return;}}
    for(const v of Object.values(n))if(v&&typeof v==='object')visit(v);
   }visit(ast);
+  options.onVmInstructions?.(edits.reduce((total,edit)=>total+edit.instructions,0));
   options.onVmStats?.({total:totalFunctions,applied:edits.length});
   if(!edits.length)return source;
   const instructions=name(),registers=name(),pc=name(),offset=name(),instruction=name(),op=name(),opcodeKey=name(),stride=name();

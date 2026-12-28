@@ -87,7 +87,7 @@ $('run').onclick=async()=>{
  const options=Object.fromEntries([...basicOptions,...advancedOptions].map(id=>[id,$(id).checked]));
  const started=Date.now();let stage='작업 시작';
  const update=()=>status(stage+' · '+((Date.now()-started)/1000).toFixed(1)+'초 · 취소 가능');
- let worker;try{worker=new Worker('worker.js?v=0.9.0');}catch{status('백그라운드 작업을 시작하지 못했습니다. 공개 GitHub Pages 사이트에서 다시 열어 주세요.');return;}
+ let worker;try{worker=new Worker('worker.js?v=0.9.1');}catch{status('백그라운드 작업을 시작하지 못했습니다. 공개 GitHub Pages 사이트에서 다시 열어 주세요.');return;}
  activeWorker=worker;$('run').disabled=true;$('cancel').disabled=false;update();timer=setInterval(update,500);
  worker.onmessage=({data})=>{
   if(activeWorker!==worker)return;
@@ -98,7 +98,8 @@ $('run').onclick=async()=>{
    $('previewNote').textContent=fullOutput.length>limit?'미리보기는 앞 200,000자입니다. 복사·다운로드에는 전체 결과가 포함됩니다.':'';
    $('copy').disabled=$('download').disabled=false;
    const coverage=data.vmStats?' · VM 적용 '+data.vmStats.applied+'/'+data.vmStats.total+'개 함수':'';
-   status('변환 완료'+coverage+' · '+((Date.now()-started)/1000).toFixed(1)+'초 · 결과 크기 '+(byteCount(fullOutput)/inputBytes).toFixed(2)+'배');
+   const instructions=data.vmInstructions?' · 명령 '+data.vmInstructions.toLocaleString()+'개':'';
+   status('변환 완료'+coverage+instructions+' · '+((Date.now()-started)/1000).toFixed(1)+'초 · 결과 크기 '+(byteCount(fullOutput)/inputBytes).toFixed(2)+'배');
   }
  };
  worker.onerror=()=>{if(activeWorker!==worker)return;stopJob();status('백그라운드 처리에 실패했습니다. 긴 코드 프리셋을 선택하거나 공개 사이트를 새로고침해 주세요.');};
