@@ -1,6 +1,26 @@
 (function(root){
  'use strict';
  const parser=typeof module!=='undefined'&&module.exports?require('./vendor/luaparse.js'):root.luaparse;
+ // Split sorted labels at a random point in each gap. Leaf checks keep exact matches.
+ function dispatch(state,branches,random){
+  const sorted=branches.slice().sort((a,b)=>a.key-b.key);
+  function render(start,end){
+   if(end-start<=3){
+    const group=sorted.slice(start,end);
+    if(random()%2)group.reverse();
+    return group.map(({key,action},index)=>
+     (index?'elseif ':'if ')+state+'=='+key+' then\n'+action+'\n'
+    ).join('')+'end\n';
+   }
+   const middle=Math.floor((start+end)/2);
+   const low=sorted[middle-1].key;
+   const pivot=low+random()%(sorted[middle].key-low);
+   const left=render(start,middle),right=render(middle,end);
+   if(random()%2)return 'if '+state+'<='+pivot+' then\n'+left+'else\n'+right+'end\n';
+   return 'if '+state+'>'+pivot+' then\n'+right+'else\n'+left+'end\n';
+  }
+  return render(0,sorted.length);
+ }
  function transform(source){
   let ast;
   try{ast=parser.parse(source,{ranges:true,luaVersion:'5.1',comments:false});}
@@ -16,19 +36,30 @@
    for(const e of within){parts.push(source.slice(cursor,e.start),e.text);cursor=e.end;}
    parts.push(source.slice(cursor,end));return parts.join('');
   }
-  const eligible=node=>['AssignmentStatement','CallStatement','ReturnStatement'].includes(node.type);
+  // A break inside an if/do must still target its original enclosing loop.
+  // Nested loops already own their breaks, so their bodies need no further scan.
+  function exitsOuterLoop(node){
+   if(node.type==='BreakStatement')return true;
+   if(node.type==='IfStatement')return node.clauses.some(clause=>clause.body.some(exitsOuterLoop));
+   return node.type==='DoStatement'&&node.body.some(exitsOuterLoop);
+  }
+  const eligibleTypes=new Set([
+   'AssignmentStatement','CallStatement','ReturnStatement','IfStatement','DoStatement',
+   'ForNumericStatement','ForGenericStatement','WhileStatement','RepeatStatement'
+  ]);
+  const eligible=node=>eligibleTypes.has(node.type)&&!exitsOuterLoop(node);
   function flatten(nodes){
    const state=newName(),labels=[],seen=new Set();
    for(let i=0;i<=nodes.length;i++){let n;do{n=10000+random()%900000;}while(seen.has(n));seen.add(n);labels.push(n);}
    const branches=nodes.map((node,i)=>{
     const end=i+1<nodes.length?nodes[i+1].range[0]:node.range[1];
     const code=render(node.range[0],end);
-    return {index:i,code:state+'=='+labels[i]+' then\n'+code+'\n'+(node.type==='ReturnStatement'?'':state+'='+labels[i+1]+';\n')};
+    const advance=node.type==='ReturnStatement'?'':'\n'+state+'='+labels[i+1]+';';
+    return {key:labels[i],action:code+advance};
    });
-   for(let i=branches.length-1;i>0;i--){const j=random()%(i+1);[branches[i],branches[j]]=[branches[j],branches[i]];}
-   if(branches.every((b,i)=>b.index===i))branches.push(branches.shift());
    const start=nodes[0].range[0],end=nodes[nodes.length-1].range[1];
-   const text='do local '+state+'='+labels[0]+';while '+state+'~='+labels[nodes.length]+' do\n'+branches.map((b,i)=>(i?'elseif ':'if ')+b.code).join('')+'end\nend end\n';
+   const text='do local '+state+'='+labels[0]+';while '+state+'~='+labels[nodes.length]+
+    ' do\n'+dispatch(state,branches,random)+'end end\n';
    // Nested function edits are already included in each rendered statement.
    for(let i=edits.length-1;i>=0;i--)if(edits[i].start>=start&&edits[i].end<=end)edits.splice(i,1);
    edits.push({start,end,text});
@@ -47,5 +78,5 @@
   visit(ast);
   const output=render(0,source.length);parser.parse(output,{luaVersion:'5.1'});return output;
  }
- root.LuaVoidFlow={transform};if(typeof module!=='undefined'&&module.exports)module.exports={transform};
+ root.LuaVoidFlow={transform,dispatch};if(typeof module!=='undefined'&&module.exports)module.exports={transform,dispatch};
 })(typeof globalThis!=='undefined'?globalThis:this);

@@ -331,10 +331,20 @@
    // Register references vary with instruction position, including call/return vectors.
    action=action.replace(new RegExp(registers+'\\[('+instruction+'\\[[234]\\](?:\\[\\d+\\])?)\\]','g'),(_,address)=>registers+'[('+address+')-'+offset+']');
    action=action.replace(new RegExp(instruction+'\\[([1-4])\\]','g'),(_,n)=>instruction+'['+layout[Number(n)-1]+']');
-   return `${op}==${key} then ${action}\n`;
+   return {key,action};
   });
-  for(let i=branches.length-1;i>0;i--){const j=random()%(i+1);[branches[i],branches[j]]=[branches[j],branches[i]];}
-  const implementation=`function(${instructions},${registers},${opcodeKey},${stride},...) local ${pc}=1;while ${pc}~=0 do local ${instruction}=${instructions}[${pc}];local ${offset}=${pc}*${stride};${pc}=${instruction}[${layout[4]}]%1024;local ${op}=(${instruction}[${layout[0]}]-${opcodeKey}-${offset})%1000003;${branches.map((b,i)=>(i?'elseif ':'if ')+b).join('')}end end end`;
+  const flow=typeof module!=='undefined'&&module.exports?require('./flow.js'):root.LuaVoidFlow;
+  const dispatch=flow.dispatch(op,branches,random);
+  const implementation=`function(${instructions},${registers},${opcodeKey},${stride},...)
+   local ${pc}=1
+   while ${pc}~=0 do
+    local ${instruction}=${instructions}[${pc}]
+    local ${offset}=${pc}*${stride}
+    ${pc}=${instruction}[${layout[4]}]%1024
+    local ${op}=(${instruction}[${layout[0]}]-${opcodeKey}-${offset})%1000003
+    ${dispatch}
+   end
+  end`;
   let header=`local ${helper}=${implementation}\n`;
   if(options.decoys){
    const bank=name(),usedIds=new Set(),rows=[],fakeIds=[];
